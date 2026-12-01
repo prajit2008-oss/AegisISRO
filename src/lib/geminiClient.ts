@@ -133,6 +133,133 @@ async function defaultGenerateWithSdk(params: {
   return response.text ?? '';
 }
 
+function buildFallbackResult<T>(
+  request: GeminiExecutionRequest<T>,
+  reason: string,
+  startedAt: number,
+  cacheKey: string
+): MicroAgentStepResult<T> {
+  const result: MicroAgentStepResult<T> = {
+    agent: request.agent,
+    status: 'completed',
+    engine: 'Deterministic Spatial Fallback',
+    modelUsed: 'turf-deterministic-v1',
+    latencyMs: Math.max(1, Date.now() - startedAt),
+    fallbackReason: reason,
+    cached: false,
+    inputSummary: request.inputSummary,
+    output: request.deterministicFallback(reason),
+    timestamp: new Date().toISOString(),
+  };
+  agentDedupCache.set(cacheKey, result);
+  return result;
+}
+
+function buildRepairContents(
+  baseContents: unknown,
+  promptText: string,
+  notice: string
+): unknown {
+  return Array.isArray(baseContents)
+    ? [...baseContents, notice]
+    : `${promptText}${notice}`;
+}
+
+async function tryModelWithKey<T>(params: {
+  request: GeminiExecutionRequest<T>;
+  model: string;
+  apiKey: string;
+  keyIdx: number;
+  baseContents: unknown;
+  timeoutMs: number;
+  retryDelayMs: number;
+  startedAt: number;
+  generateFn: NonNullable<GeminiResilienceOverrides['generateFn']>;
+}): Promise<
+  | { ok: true; result: MicroAgentStepResult<T> }
+  | { ok: false; errorReason: string }
+> {
+  const { request, model, apiKey, keyIdx, baseContents, timeoutMs, retryDelayMs } =
+    params;
+  let repairAttempted = false;
+  let promptOverride: unknown = baseContents;
+  let errorReason = 'Unknown Gemini error';
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const rawText = await params.generateFn({
+        apiKey,
+        model,
+        systemInstruction: request.systemInstruction,
+        contents: promptOverride,
+        responseSchema: request.responseSchema,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      const parsedJson: unknown = JSON.parse(extractJsonText(rawText));
+      const validated = request.zodSchema.safeParse(parsedJson);
+
+      if (validated.success) {
+        return {
+          ok: true,
+          result: {
+            agent: request.agent,
+            status: 'completed',
+            engine: 'Live Google Gemini',
+            modelUsed: model,
+            latencyMs: Math.max(1, Date.now() - params.startedAt),
+            cached: false,
+            inputSummary: request.inputSummary,
+            output: validated.data,
+            timestamp: new Date().toISOString(),
+          },
+        };
+      }
+
+      errorReason = `Zod validation failed on ${model}: ${validated.error.issues
+        .slice(0, 2)
+        .map((i) => `${i.path.join('.')}: ${i.message}`)
+        .join('; ')}`;
+
+      if (!repairAttempted) {
+        repairAttempted = true;
+        promptOverride = buildRepairContents(
+          baseContents,
+          request.promptText,
+          `\n\nREPAIR INSTRUCTION: Previous JSON failed schema validation (${errorReason}). Return ONLY strict valid JSON matching every field and enum.`
+        );
+        continue;
+      }
+      break;
+    } catch (err) {
+      clearTimeout(timer);
+      const msg = err instanceof Error ? err.message : String(err);
+      errorReason = `${model} (key #${keyIdx + 1}): ${msg}`;
+
+      if (err instanceof SyntaxError && !repairAttempted) {
+        repairAttempted = true;
+        promptOverride = buildRepairContents(
+          baseContents,
+          request.promptText,
+          '\n\nREPAIR INSTRUCTION: Previous response was malformed JSON. Output ONLY raw valid JSON matching the schema.'
+        );
+        continue;
+      }
+
+      if (isRetryableError(err)) {
+        await sleep(retryDelayMs);
+      }
+      break;
+    }
+  }
+
+  return { ok: false, errorReason };
+}
+
 /**
  * Executes a Gemini structured-output call with:
  * 1) 5-minute deduplication cache
@@ -161,6 +288,15 @@ export async function executeWithGeminiResilience<T>(
   }
 
   const keys = overrides?.apiKeys ?? getApiKeyPool();
+  if (keys.length === 0) {
+    return buildFallbackResult(
+      request,
+      'GEMINI_API_KEY not configured in server environment',
+      startedAt,
+      cacheKey
+    );
+  }
+
   const rawModels =
     request.tier === 'orchestrator'
       ? ORCHESTRATOR_MODEL_CASCADE
@@ -169,25 +305,6 @@ export async function executeWithGeminiResilience<T>(
   const timeoutMs = overrides?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retryDelayMs = overrides?.retryDelayMs ?? RETRY_BASE_DELAY_MS;
   const generateFn = overrides?.generateFn ?? defaultGenerateWithSdk;
-
-  if (keys.length === 0) {
-    const reason = 'GEMINI_API_KEY not configured in server environment';
-    const fallbackOutput = request.deterministicFallback(reason);
-    const result: MicroAgentStepResult<T> = {
-      agent: request.agent,
-      status: 'completed',
-      engine: 'Deterministic Spatial Fallback',
-      modelUsed: 'turf-deterministic-v1',
-      latencyMs: Math.max(1, Date.now() - startedAt),
-      fallbackReason: reason,
-      cached: false,
-      inputSummary: request.inputSummary,
-      output: fallbackOutput,
-      timestamp: new Date().toISOString(),
-    };
-    agentDedupCache.set(cacheKey, result);
-    return result;
-  }
 
   const baseContents: unknown = request.inlineImage
     ? [
@@ -205,101 +322,26 @@ export async function executeWithGeminiResilience<T>(
     : request.promptText;
 
   let lastErrorReason = 'Unknown Gemini execution error';
-
   for (const model of models) {
     for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
-      const apiKey = keys[keyIdx]!;
-      let repairAttempted = false;
-      let promptOverride: unknown = baseContents;
-
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-        try {
-          const rawText = await generateFn({
-            apiKey,
-            model,
-            systemInstruction: request.systemInstruction,
-            contents: promptOverride,
-            responseSchema: request.responseSchema,
-            signal: controller.signal,
-          });
-          clearTimeout(timer);
-
-          const jsonText = extractJsonText(rawText);
-          const parsedJson: unknown = JSON.parse(jsonText);
-          const validated = request.zodSchema.safeParse(parsedJson);
-
-          if (validated.success) {
-            const result: MicroAgentStepResult<T> = {
-              agent: request.agent,
-              status: 'completed',
-              engine: 'Live Google Gemini',
-              modelUsed: model,
-              latencyMs: Math.max(1, Date.now() - startedAt),
-              cached: false,
-              inputSummary: request.inputSummary,
-              output: validated.data,
-              timestamp: new Date().toISOString(),
-            };
-            agentDedupCache.set(cacheKey, result);
-            return result;
-          }
-
-          lastErrorReason = `Zod validation failed on ${model}: ${validated.error.issues
-            .slice(0, 2)
-            .map((i) => `${i.path.join('.')}: ${i.message}`)
-            .join('; ')}`;
-
-          if (!repairAttempted) {
-            repairAttempted = true;
-            const repairNotice = `\n\nREPAIR INSTRUCTION: Previous JSON failed schema validation (${lastErrorReason}). Return ONLY strict valid JSON matching every field and enum.`;
-            promptOverride = Array.isArray(baseContents)
-              ? [...baseContents, repairNotice]
-              : `${request.promptText}${repairNotice}`;
-            continue;
-          }
-          break;
-        } catch (err) {
-          clearTimeout(timer);
-          const msg = err instanceof Error ? err.message : String(err);
-          lastErrorReason = `${model} (key #${keyIdx + 1}): ${msg}`;
-
-          if (err instanceof SyntaxError && !repairAttempted) {
-            repairAttempted = true;
-            const repairNotice =
-              '\n\nREPAIR INSTRUCTION: Previous response was malformed JSON. Output ONLY raw valid JSON matching the schema.';
-            promptOverride = Array.isArray(baseContents)
-              ? [...baseContents, repairNotice]
-              : `${request.promptText}${repairNotice}`;
-            continue;
-          }
-
-          if (isRetryableError(err)) {
-            await sleep(retryDelayMs);
-            break; // Rotate to next key / next model
-          }
-          break;
-        }
+      const attempt = await tryModelWithKey({
+        request,
+        model,
+        apiKey: keys[keyIdx]!,
+        keyIdx,
+        baseContents,
+        timeoutMs,
+        retryDelayMs,
+        startedAt,
+        generateFn,
+      });
+      if (attempt.ok) {
+        agentDedupCache.set(cacheKey, attempt.result);
+        return attempt.result;
       }
+      lastErrorReason = attempt.errorReason;
     }
   }
 
-  // Tier-4 Ultimate Fail-Safe: Deterministic Turf.js-grounded local engine
-  const fallbackOutput = request.deterministicFallback(lastErrorReason);
-  const result: MicroAgentStepResult<T> = {
-    agent: request.agent,
-    status: 'completed',
-    engine: 'Deterministic Spatial Fallback',
-    modelUsed: 'turf-deterministic-v1',
-    latencyMs: Math.max(1, Date.now() - startedAt),
-    fallbackReason: lastErrorReason,
-    cached: false,
-    inputSummary: request.inputSummary,
-    output: fallbackOutput,
-    timestamp: new Date().toISOString(),
-  };
-  agentDedupCache.set(cacheKey, result);
-  return result;
+  return buildFallbackResult(request, lastErrorReason, startedAt, cacheKey);
 }

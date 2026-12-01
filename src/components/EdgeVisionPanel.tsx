@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -15,15 +15,11 @@ import {
 } from 'lucide-react';
 import DetectionsTable from '@/components/edge/DetectionsTable';
 import UavTelemetrySidebar from '@/components/edge/UavTelemetrySidebar';
+import { useEdgeVideoLoop } from '@/hooks/useEdgeVideoLoop';
+import { useMediaPipeDetector } from '@/hooks/useMediaPipeDetector';
 import {
-  convertBoxesToDetections,
-  drawAnnotatedOverlay,
-  drawHarnessFrame,
   EDGE_CANVAS_HEIGHT,
   EDGE_CANVAS_WIDTH,
-  extractMediaPipeBoxes,
-  type MediaPipeDetectorLike,
-  type RawDetectorBox,
 } from '@/lib/edgeDetectionHelpers';
 import {
   buildCsvReport,
@@ -31,7 +27,6 @@ import {
   triggerBrowserDownload,
 } from '@/lib/exports';
 import { DEFAULT_CAMERA_INTRINSICS } from '@/lib/georeferencing';
-import { validateUploadedFileMeta } from '@/lib/security';
 import type {
   CameraIntrinsics,
   DetectionRecord,
@@ -69,22 +64,11 @@ export default function EdgeVisionPanel({
 }: EdgeVisionPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const uploadedImgRef = useRef<HTMLImageElement | null>(null);
-  const detectorRef = useRef<MediaPipeDetectorLike | null>(null);
-  const animFrameRef = useRef<number | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
-  const lastDetectionSyncRef = useRef<number>(0);
 
   const [inputMode, setInputMode] = useState<'harness' | 'upload'>('harness');
   const [harnessRunning, setHarnessRunning] = useState<boolean>(true);
-  const [delegateStatus, setDelegateStatus] = useState<string>(
-    'Initializing MediaPipe EfficientDet-Lite0...'
-  );
-  const [modelReady, setModelReady] = useState<boolean>(false);
-  const [modelWarning, setModelWarning] = useState<string | null>(null);
-  const [fps, setFps] = useState<number>(0);
-  const [inferenceMs, setInferenceMs] = useState<number>(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState<boolean>(false);
@@ -93,274 +77,29 @@ export default function EdgeVisionPanel({
     DEFAULT_CAMERA_INTRINSICS
   );
 
-  // Dynamic client-only @mediapipe/tasks-vision initialization (GPU -> CPU fallback)
-  useEffect(() => {
-    let cancelled = false;
+  const { detectorRef, modelReady, delegateStatus, modelWarning } =
+    useMediaPipeDetector();
 
-    async function initDetector() {
-      try {
-        const vision = await import('@mediapipe/tasks-vision');
-        const fileset = await vision.FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm'
-        );
-        const modelAssetPath =
-          'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/latest/efficientdet_lite0.tflite';
-
-        try {
-          const gpuDetector = await vision.ObjectDetector.createFromOptions(
-            fileset,
-            {
-              baseOptions: { modelAssetPath, delegate: 'GPU' },
-              scoreThreshold: 0.35,
-              maxResults: 12,
-              runningMode: 'IMAGE',
-            }
-          );
-          if (cancelled) {
-            gpuDetector.close();
-            return;
-          }
-          detectorRef.current = gpuDetector;
-          setModelReady(true);
-          setModelWarning(null);
-          setDelegateStatus('MediaPipe EfficientDet-Lite0 (GPU WebGL Delegate)');
-        } catch {
-          const cpuDetector = await vision.ObjectDetector.createFromOptions(
-            fileset,
-            {
-              baseOptions: { modelAssetPath, delegate: 'CPU' },
-              scoreThreshold: 0.35,
-              maxResults: 12,
-              runningMode: 'IMAGE',
-            }
-          );
-          if (cancelled) {
-            cpuDetector.close();
-            return;
-          }
-          detectorRef.current = cpuDetector;
-          setModelReady(true);
-          setModelWarning(null);
-          setDelegateStatus('MediaPipe EfficientDet-Lite0 (CPU WASM Fallback)');
-        }
-      } catch (err) {
-        if (cancelled) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        setModelReady(false);
-        setDelegateStatus('MediaPipe CDN Offline (Telemetry Pipeline Ready)');
-        setModelWarning(
-          `MediaPipe WASM/TFLite CDN unreachable (${msg}). Synthetic test harness tracks georeferenced test targets.`
-        );
-      }
-    }
-
-    void initDetector();
-    return () => {
-      cancelled = true;
-      detectorRef.current?.close?.();
-      detectorRef.current = null;
-    };
-  }, []);
-
-  const syncDetections = useCallback(
-    (
-      boxes: RawDetectorBox[],
-      source: DetectionRecord['source'],
-      canvas: HTMLCanvasElement
-    ) => {
-      const records = convertBoxesToDetections(
-        boxes,
-        source,
-        intrinsics,
-        uavTelemetry,
-        gisContext.hazardType
-      );
-      onUpdateDetections(records);
-      try {
-        onCaptureFrameForAgent(
-          canvas.toDataURL('image/jpeg', 0.72),
-          'image/jpeg'
-        );
-      } catch {
-        // Ignore tainted canvas
-      }
-    },
-    [
-      gisContext.hazardType,
-      intrinsics,
-      onCaptureFrameForAgent,
-      onUpdateDetections,
-      uavTelemetry,
-    ]
-  );
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-
-    let active = true;
-    let frameCount = 0;
-    let lastFpsAt = performance.now();
-
-    const step = (now: number) => {
-      if (!active) return;
-
-      const t0 = performance.now();
-      let boxes: RawDetectorBox[] = [];
-      let source: DetectionRecord['source'] = 'mediapipe-edge-harness';
-
-      if (inputMode === 'harness' && harnessRunning) {
-        const harnessBoxes = drawHarnessFrame(
-          ctx,
-          now / 1000,
-          gisContext.hazardType
-        );
-        const mpBoxes = modelReady
-          ? extractMediaPipeBoxes(detectorRef.current, canvas)
-          : [];
-        boxes = mpBoxes.length > 0 ? mpBoxes : harnessBoxes;
-      } else if (
-        inputMode === 'upload' &&
-        videoRef.current &&
-        videoRef.current.readyState >= 2 &&
-        !videoRef.current.paused
-      ) {
-        source = 'mediapipe-edge-upload';
-        ctx.drawImage(
-          videoRef.current,
-          0,
-          0,
-          EDGE_CANVAS_WIDTH,
-          EDGE_CANVAS_HEIGHT
-        );
-        boxes = modelReady
-          ? extractMediaPipeBoxes(detectorRef.current, canvas)
-          : [];
-      } else if (inputMode === 'upload' && uploadedImgRef.current) {
-        source = 'mediapipe-edge-upload';
-        ctx.drawImage(
-          uploadedImgRef.current,
-          0,
-          0,
-          EDGE_CANVAS_WIDTH,
-          EDGE_CANVAS_HEIGHT
-        );
-        boxes = modelReady
-          ? extractMediaPipeBoxes(detectorRef.current, canvas)
-          : [];
-      }
-
-      const elapsedMs = performance.now() - t0;
-      frameCount++;
-      if (now - lastFpsAt >= 500) {
-        setFps(Number(((frameCount * 1000) / (now - lastFpsAt)).toFixed(1)));
-        setInferenceMs(Number(elapsedMs.toFixed(1)));
-        frameCount = 0;
-        lastFpsAt = now;
-      }
-
-      if (boxes.length > 0 || inputMode === 'harness') {
-        drawAnnotatedOverlay(
-          ctx,
-          boxes,
-          fps || 24,
-          elapsedMs,
-          inputMode === 'harness'
-            ? 'TEST HARNESS'
-            : uploadedFileName ?? 'UAV UPLOAD',
-          uavTelemetry
-        );
-      }
-
-      if (boxes.length > 0 && now - lastDetectionSyncRef.current > 1200) {
-        lastDetectionSyncRef.current = now;
-        syncDetections(boxes, source, canvas);
-      }
-
-      if (
-        (inputMode === 'harness' && harnessRunning) ||
-        (inputMode === 'upload' &&
-          videoRef.current &&
-          !videoRef.current.paused &&
-          !videoRef.current.ended)
-      ) {
-        animFrameRef.current = requestAnimationFrame(step);
-      }
-    };
-
-    if (inputMode === 'harness' && harnessRunning) {
-      animFrameRef.current = requestAnimationFrame(step);
-    } else if (inputMode === 'upload' && uploadedImgRef.current) {
-      step(performance.now());
-    }
-
-    return () => {
-      active = false;
-      if (animFrameRef.current !== null) {
-        cancelAnimationFrame(animFrameRef.current);
-      }
-    };
-  }, [
-    fps,
-    gisContext.hazardType,
-    harnessRunning,
-    inputMode,
+  const { fps, inferenceMs, handleFileUpload } = useEdgeVideoLoop({
+    canvasRef,
+    videoRef,
+    detectorRef,
     modelReady,
-    syncDetections,
+    inputMode,
+    harnessRunning,
+    hazardType: gisContext.hazardType,
     uavTelemetry,
+    intrinsics,
     uploadedFileName,
-  ]);
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setUploadError(null);
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const validation = validateUploadedFileMeta({
-      type: file.type,
-      size: file.size,
-      name: file.name,
-    });
-    if (!validation.ok) {
-      setUploadError(validation.error);
-      return;
-    }
-
-    setUploadedFileName(file.name);
-    setInputMode('upload');
-    setHarnessRunning(false);
-    const objectUrl = URL.createObjectURL(file);
-
-    if (file.type.startsWith('image/')) {
-      const img = new Image();
-      img.onload = () => {
-        uploadedImgRef.current = img;
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext('2d');
-        if (canvas && ctx) {
-          ctx.drawImage(img, 0, 0, EDGE_CANVAS_WIDTH, EDGE_CANVAS_HEIGHT);
-          const t0 = performance.now();
-          const boxes = modelReady
-            ? extractMediaPipeBoxes(detectorRef.current, canvas)
-            : [];
-          const dt = performance.now() - t0;
-          setInferenceMs(Number(dt.toFixed(1)));
-          drawAnnotatedOverlay(ctx, boxes, 1, dt, file.name, uavTelemetry);
-          syncDetections(boxes, 'mediapipe-edge-upload', canvas);
-        }
-        URL.revokeObjectURL(objectUrl);
-      };
-      img.src = objectUrl;
-    } else if (file.type.startsWith('video/') && videoRef.current) {
-      uploadedImgRef.current = null;
-      const vid = videoRef.current;
-      vid.src = objectUrl;
-      vid.loop = true;
-      vid.muted = true;
-      void vid.play();
-    }
-  };
+    onUpdateDetections,
+    onCaptureFrameForAgent,
+    onStartUpload: (fileName) => {
+      setUploadedFileName(fileName);
+      setInputMode('upload');
+      setHarnessRunning(false);
+    },
+    onUploadError: setUploadError,
+  });
 
   const toggleRecording = () => {
     const canvas = canvasRef.current;

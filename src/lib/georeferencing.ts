@@ -346,6 +346,126 @@ export function buildGroundControlPoints(
   return gcps;
 }
 
+function evaluateSingleGcp(
+  gcp: GroundControlPointInput,
+  idx: number,
+  intrinsics: CameraIntrinsics,
+  telemetry: UAVTelemetry,
+  gnssNoiseM: number,
+  gimbalDriftDeg: number,
+  pixelJitterPx: number
+): GCPValidationResult {
+  const cosLat = Math.max(Math.cos(gcp.actual_lat * DEG_TO_RAD), 1e-6);
+  const localUavLat =
+    gcp.actual_lat +
+    ((deterministicSample(idx, 1) * 18) / WGS84_RADIUS_M) * RAD_TO_DEG;
+  const localUavLon =
+    gcp.actual_lon +
+    ((deterministicSample(idx, 2) * 18) / (WGS84_RADIUS_M * cosLat)) *
+      RAD_TO_DEG;
+
+  const trueUav: UAVTelemetry = {
+    ...telemetry,
+    lat: localUavLat,
+    lon: localUavLon,
+  };
+  const projected = projectWorldToPixel(
+    gcp.actual_lat,
+    gcp.actual_lon,
+    intrinsics,
+    trueUav
+  );
+
+  const measuredU =
+    (projected.ok ? projected.u : intrinsics.cx) +
+    deterministicSample(idx, 3) * pixelJitterPx;
+  const measuredV =
+    (projected.ok ? projected.v : intrinsics.cy) +
+    deterministicSample(idx, 4) * pixelJitterPx;
+
+  const noisyTelemetry: UAVTelemetry = {
+    ...trueUav,
+    lat:
+      localUavLat +
+      ((deterministicSample(idx, 5) * gnssNoiseM) / WGS84_RADIUS_M) *
+        RAD_TO_DEG,
+    lon:
+      localUavLon +
+      ((deterministicSample(idx, 6) * gnssNoiseM) / (WGS84_RADIUS_M * cosLat)) *
+        RAD_TO_DEG,
+    yawDeg: trueUav.yawDeg + deterministicSample(idx, 7) * gimbalDriftDeg,
+    pitchDeg: Math.min(
+      -15,
+      trueUav.pitchDeg + deterministicSample(idx, 8) * gimbalDriftDeg
+    ),
+    rollDeg: trueUav.rollDeg + deterministicSample(idx, 9) * gimbalDriftDeg,
+  };
+
+  const estimated = georeferencePixel(
+    measuredU,
+    measuredV,
+    intrinsics,
+    noisyTelemetry
+  );
+  const estLat = estimated.ok ? estimated.latitude : noisyTelemetry.lat;
+  const estLon = estimated.ok ? estimated.longitude : noisyTelemetry.lon;
+  const errorM = haversineDistanceMeters(
+    gcp.actual_lat,
+    gcp.actual_lon,
+    estLat,
+    estLon
+  );
+
+  return {
+    gcp_id: gcp.gcp_id,
+    label: gcp.label,
+    actual_lat: gcp.actual_lat,
+    actual_lon: gcp.actual_lon,
+    estimated_lat: Number(estLat.toFixed(7)),
+    estimated_lon: Number(estLon.toFixed(7)),
+    error_m: Number(errorM.toFixed(2)),
+    meets_10m_target: errorM <= 10.0,
+  };
+}
+
+function summarizeBenchmarkStats(
+  results: GCPValidationResult[]
+): GeoreferencingBenchmark {
+  if (results.length === 0) {
+    return {
+      gcpCount: 0,
+      mpe_m: 0,
+      rmse_m: 0,
+      ce95_m: 0,
+      max_error_m: 0,
+      meetsTarget10m: true,
+      results: [],
+    };
+  }
+
+  const errors = results.map((r) => r.error_m).sort((a, b) => a - b);
+  const mpe = errors.reduce((acc, v) => acc + v, 0) / errors.length;
+  const rmse = Math.sqrt(
+    errors.reduce((acc, v) => acc + v * v, 0) / errors.length
+  );
+  const ce95Idx = Math.min(
+    errors.length - 1,
+    Math.max(0, Math.ceil(errors.length * 0.95) - 1)
+  );
+  const ce95 = errors[ce95Idx] ?? 0;
+  const maxError = errors[errors.length - 1] ?? 0;
+
+  return {
+    gcpCount: results.length,
+    mpe_m: Number(mpe.toFixed(2)),
+    rmse_m: Number(rmse.toFixed(2)),
+    ce95_m: Number(ce95.toFixed(2)),
+    max_error_m: Number(maxError.toFixed(2)),
+    meetsTarget10m: mpe <= 10.0,
+    results,
+  };
+}
+
 /**
  * Evaluates end-to-end georeferencing accuracy against Ground Control Points
  * under realistic UAV GNSS + IMU gimbal noise and pixel quantization.
@@ -366,117 +486,16 @@ export function evaluateGeoreferencingAccuracy(
     options?.gimbalDriftDeg ?? telemetry.gimbalDriftDeg ?? 0.5;
   const pixelJitterPx = options?.pixelJitterPx ?? 1.0;
 
-  const results: GCPValidationResult[] = gcps.map((gcp, idx) => {
-    // Place UAV directly over a realistic local footprint near each GCP so all
-    // GCPs sit inside the UAV camera FOV even for city-wide OSM landmarks.
-    const cosLat = Math.max(Math.cos(gcp.actual_lat * DEG_TO_RAD), 1e-6);
-    const localUavLat =
-      gcp.actual_lat +
-      ((deterministicSample(idx, 1) * 18) / WGS84_RADIUS_M) * RAD_TO_DEG;
-    const localUavLon =
-      gcp.actual_lon +
-      ((deterministicSample(idx, 2) * 18) / (WGS84_RADIUS_M * cosLat)) *
-        RAD_TO_DEG;
-
-    const trueUav: UAVTelemetry = {
-      ...telemetry,
-      lat: localUavLat,
-      lon: localUavLon,
-    };
-
-    const projected = projectWorldToPixel(
-      gcp.actual_lat,
-      gcp.actual_lon,
+  const results = gcps.map((gcp, idx) =>
+    evaluateSingleGcp(
+      gcp,
+      idx,
       intrinsics,
-      trueUav
-    );
-
-    const trueU = projected.ok ? projected.u : intrinsics.cx;
-    const trueV = projected.ok ? projected.v : intrinsics.cy;
-
-    // Measured pixel with detector jitter
-    const measuredU = trueU + deterministicSample(idx, 3) * pixelJitterPx;
-    const measuredV = trueV + deterministicSample(idx, 4) * pixelJitterPx;
-
-    // Measured UAV telemetry with GNSS + IMU gimbal noise
-    const gnssNorthErrM = deterministicSample(idx, 5) * gnssNoiseM;
-    const gnssEastErrM = deterministicSample(idx, 6) * gnssNoiseM;
-    const noisyTelemetry: UAVTelemetry = {
-      ...trueUav,
-      lat: localUavLat + (gnssNorthErrM / WGS84_RADIUS_M) * RAD_TO_DEG,
-      lon:
-        localUavLon + (gnssEastErrM / (WGS84_RADIUS_M * cosLat)) * RAD_TO_DEG,
-      yawDeg:
-        trueUav.yawDeg + deterministicSample(idx, 7) * gimbalDriftDeg,
-      pitchDeg:
-        Math.min(
-          -15,
-          trueUav.pitchDeg + deterministicSample(idx, 8) * gimbalDriftDeg
-        ),
-      rollDeg:
-        trueUav.rollDeg + deterministicSample(idx, 9) * gimbalDriftDeg,
-    };
-
-    const estimated = georeferencePixel(
-      measuredU,
-      measuredV,
-      intrinsics,
-      noisyTelemetry
-    );
-
-    const estLat = estimated.ok ? estimated.latitude : noisyTelemetry.lat;
-    const estLon = estimated.ok ? estimated.longitude : noisyTelemetry.lon;
-    const errorM = haversineDistanceMeters(
-      gcp.actual_lat,
-      gcp.actual_lon,
-      estLat,
-      estLon
-    );
-
-    return {
-      gcp_id: gcp.gcp_id,
-      label: gcp.label,
-      actual_lat: gcp.actual_lat,
-      actual_lon: gcp.actual_lon,
-      estimated_lat: Number(estLat.toFixed(7)),
-      estimated_lon: Number(estLon.toFixed(7)),
-      error_m: Number(errorM.toFixed(2)),
-      meets_10m_target: errorM <= 10.0,
-    };
-  });
-
-  if (results.length === 0) {
-    return {
-      gcpCount: 0,
-      mpe_m: 0,
-      rmse_m: 0,
-      ce95_m: 0,
-      max_error_m: 0,
-      meetsTarget10m: true,
-      results: [],
-    };
-  }
-
-  const errors = results.map((r) => r.error_m).sort((a, b) => a - b);
-  const sum = errors.reduce((acc, v) => acc + v, 0);
-  const mpe = sum / errors.length;
-  const rmse = Math.sqrt(
-    errors.reduce((acc, v) => acc + v * v, 0) / errors.length
+      telemetry,
+      gnssNoiseM,
+      gimbalDriftDeg,
+      pixelJitterPx
+    )
   );
-  const ce95Idx = Math.min(
-    errors.length - 1,
-    Math.max(0, Math.ceil(errors.length * 0.95) - 1)
-  );
-  const ce95 = errors[ce95Idx] ?? 0;
-  const maxError = errors[errors.length - 1] ?? 0;
-
-  return {
-    gcpCount: results.length,
-    mpe_m: Number(mpe.toFixed(2)),
-    rmse_m: Number(rmse.toFixed(2)),
-    ce95_m: Number(ce95.toFixed(2)),
-    max_error_m: Number(maxError.toFixed(2)),
-    meetsTarget10m: mpe <= 10.0,
-    results,
-  };
+  return summarizeBenchmarkStats(results);
 }

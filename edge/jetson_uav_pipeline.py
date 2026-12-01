@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib
 import json
 import math
 import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -144,19 +145,21 @@ class EdgeDetectorBackend:
     """Selects Jetson TensorRT / CUDA ONNX Runtime first, then MediaPipe/CPU fallback."""
 
     def __init__(self, onnx_model_path: Optional[str] = None) -> None:
-        self.session = None
+        self.session: Any = None
         self.backend_name = "Synthetic Edge Telemetry Benchmark"
 
         if onnx_model_path and Path(onnx_model_path).exists():
-            import onnxruntime as ort  # type: ignore
-
-            providers = [
-                "TensorrtExecutionProvider",
-                "CUDAExecutionProvider",
-                "CPUExecutionProvider",
-            ]
-            self.session = ort.InferenceSession(onnx_model_path, providers=providers)
-            self.backend_name = f"ONNX Runtime ({self.session.get_providers()[0]})"
+            try:
+                ort = importlib.import_module("onnxruntime")
+                providers = [
+                    "TensorrtExecutionProvider",
+                    "CUDAExecutionProvider",
+                    "CPUExecutionProvider",
+                ]
+                self.session = ort.InferenceSession(onnx_model_path, providers=providers)
+                self.backend_name = f"ONNX Runtime ({self.session.get_providers()[0]})"
+            except ImportError:
+                self.backend_name = "Synthetic Edge Telemetry (onnxruntime not installed)"
 
     def infer_frame(
         self, frame: np.ndarray
@@ -258,6 +261,48 @@ def export_csv(records: List[GeoreferencedDetection], out_path: Path) -> None:
             )
 
 
+def _annotate_and_georeference(
+    frame: np.ndarray,
+    raw_dets: List[Tuple[str, float, Tuple[int, int, int, int]]],
+    intrinsics: CameraIntrinsics,
+    telemetry: UAVTelemetry,
+    frame_idx: int,
+    latency_ms: float,
+    records: List[GeoreferencedDetection],
+) -> None:
+    """Draws bounding boxes and records first-frame georeferenced detections."""
+    for idx, (cls_name, conf, bbox) in enumerate(raw_dets):
+        geo = georeference_bbox(bbox, intrinsics, telemetry)
+        if geo is None:
+            continue
+        g_lat, g_lon, g_alt = geo
+        x, y, w, h = bbox
+        cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 220, 255), 2)
+        cv2.putText(
+            frame,
+            f"{cls_name.upper()} {conf:.2f}",
+            (x, max(20, y - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (0, 220, 255),
+            2,
+        )
+        if frame_idx == 0:
+            records.append(
+                GeoreferencedDetection(
+                    detection_id=f"JETSON-{idx + 1:03d}",
+                    object_class=cls_name,
+                    confidence=conf,
+                    bbox_px=bbox,
+                    latitude=g_lat,
+                    longitude=g_lon,
+                    altitude_m=g_alt,
+                    latency_ms=latency_ms,
+                    timestamp=telemetry.timestamp_iso,
+                )
+            )
+
+
 def process_video(
     input_video: Optional[str],
     output_dir: Path,
@@ -266,10 +311,10 @@ def process_video(
     lon: float,
     alt_agl: float,
 ) -> None:
+    """Runs edge detection, georeferencing, MP4 annotation, and GeoJSON/CSV export."""
     output_dir.mkdir(parents=True, exist_ok=True)
     intrinsics = CameraIntrinsics()
     detector = EdgeDetectorBackend(onnx_model)
-
     cap = cv2.VideoCapture(input_video) if input_video else None
     writer = cv2.VideoWriter(
         str(output_dir / "annotated_uav.mp4"),
@@ -294,8 +339,6 @@ def process_video(
         t0 = time.perf_counter()
         raw_dets = detector.infer_frame(frame)
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-        now_iso = datetime.now(timezone.utc).isoformat()
         telemetry = UAVTelemetry(
             lat=lat,
             lon=lon,
@@ -303,40 +346,11 @@ def process_video(
             yaw_deg=18.0,
             pitch_deg=-82.0,
             roll_deg=0.4,
-            timestamp_iso=now_iso,
+            timestamp_iso=datetime.now(timezone.utc).isoformat(),
         )
-
-        for idx, (cls_name, conf, bbox) in enumerate(raw_dets):
-            geo = georeference_bbox(bbox, intrinsics, telemetry)
-            if geo is None:
-                continue
-            g_lat, g_lon, g_alt = geo
-            x, y, w, h = bbox
-            cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 220, 255), 2)
-            cv2.putText(
-                frame,
-                f"{cls_name.upper()} {conf:.2f}",
-                (x, max(20, y - 6)),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                (0, 220, 255),
-                2,
-            )
-            if frame_idx == 0:
-                records.append(
-                    GeoreferencedDetection(
-                        detection_id=f"JETSON-{idx + 1:03d}",
-                        object_class=cls_name,
-                        confidence=conf,
-                        bbox_px=bbox,
-                        latitude=g_lat,
-                        longitude=g_lon,
-                        altitude_m=g_alt,
-                        latency_ms=latency_ms,
-                        timestamp=now_iso,
-                    )
-                )
-
+        _annotate_and_georeference(
+            frame, raw_dets, intrinsics, telemetry, frame_idx, latency_ms, records
+        )
         cv2.putText(
             frame,
             f"AegisISRO Edge | {detector.backend_name} | {latency_ms} ms",

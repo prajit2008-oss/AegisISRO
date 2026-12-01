@@ -13,33 +13,34 @@ import TelemetrySummaryGrid from '@/components/command/TelemetrySummaryGrid';
 import type { MapFocusTarget } from '@/components/DisasterMap';
 import EdgeVisionPanel from '@/components/EdgeVisionPanel';
 import {
-  DEFAULT_CAMERA_INTRINSICS,
-  georeferenceBbox,
-} from '@/lib/georeferencing';
+  callMicroAgent,
+  executeFullAgentPipeline,
+  fetchApiHealthSummary,
+  fetchEnrichedScenarioContext,
+  fetchLiveEventsFeed,
+  fetchRoutesForGisContext,
+  type ScenarioLoadParams,
+} from '@/lib/clientPipelineRunner';
+import {
+  createFallbackTelemetry,
+  createInitialDetections,
+  createInitialGisContext,
+  summarizeEngineState,
+  type CommandHealthInfo,
+} from '@/lib/commandDefaults';
 import {
   DEFAULT_RESOURCE_INVENTORY,
   SCENARIO_PRESETS,
 } from '@/lib/presets';
-import {
-  buildGeodesicRouteFallback,
-  buildModeledFloodPolygon,
-} from '@/lib/spatialAnalysis';
-import { getVerifiedSnapshotFacilities } from '@/lib/verifiedSnapshots';
 import type {
   AgentName,
-  DamageAgentOutput,
   DetectionRecord,
-  EmergencyResponsePlan,
   LiveDisasterEvent,
-  MicroAgentStepResult,
   PipelineExecutionResult,
   ResourceInventory,
   RouteResult,
-  SpatialAgentOutput,
-  TriageAgentOutput,
   UAVTelemetry,
   VerifiedGISContext,
-  VisionAgentOutput,
 } from '@/types/aegis';
 
 const DisasterMap = dynamic(() => import('@/components/DisasterMap'), {
@@ -50,85 +51,6 @@ const DisasterMap = dynamic(() => import('@/components/DisasterMap'), {
     </div>
   ),
 });
-
-function createInitialGisContext(presetIndex = 0): VerifiedGISContext {
-  const preset = SCENARIO_PRESETS[presetIndex] ?? SCENARIO_PRESETS[0]!;
-  const snapshotFacilities =
-    getVerifiedSnapshotFacilities(preset.center.lat, preset.center.lon) ?? [];
-  return {
-    scenarioId: preset.id,
-    name: preset.name,
-    hazardType: preset.hazardType,
-    center: preset.center,
-    preDate: preset.preDate,
-    postDate: preset.postDate,
-    elevationM: preset.id.includes('wayanad') ? 820 : 6.4,
-    elevationSource: 'Loading Open-Meteo 90m DEM...',
-    hydrology: {
-      currentDischargeM3s: null,
-      meanDischargeM3s: null,
-      maxDischargeM3s: null,
-      dischargeRatio: null,
-      source: 'Loading Open-Meteo GloFAS v4...',
-    },
-    weather: {
-      temperatureC: null,
-      currentPrecipitationMm: null,
-      windSpeedKmh: null,
-      sevenDayRainMm: null,
-      source: 'Loading Open-Meteo Weather...',
-    },
-    facilities: snapshotFacilities,
-    facilitiesSource: 'Initializing OpenStreetMap Overpass...',
-    floodPolygon: buildModeledFloodPolygon(
-      preset.center.lat,
-      preset.center.lon,
-      preset.id.includes('wayanad') ? 820 : 6.4,
-      1.3,
-      preset.hazardType
-    ),
-    populationDensityNote: preset.populationDensityNote,
-    sources: ['OpenStreetMap Overpass', 'Open-Meteo GloFAS v4', 'NASA GIBS WMTS'],
-    fetchedAt: preset.defaultUavTelemetry.timestampIso,
-  };
-}
-
-function createInitialDetections(telemetry: UAVTelemetry): DetectionRecord[] {
-  const sampleBoxes: Array<{
-    id: string;
-    cls: DetectionRecord['object_class'];
-    raw: string;
-    bbox: [number, number, number, number];
-    conf: number;
-    sev: DetectionRecord['damage_severity'];
-  }> = [
-    { id: 'DET-001', cls: 'person', raw: 'person', bbox: [270, 162, 28, 40], conf: 0.91, sev: 'Critical' },
-    { id: 'DET-002', cls: 'person', raw: 'person', bbox: [925, 155, 28, 40], conf: 0.88, sev: 'Critical' },
-    { id: 'DET-003', cls: 'vehicle', raw: 'car', bbox: [430, 344, 72, 34], conf: 0.89, sev: 'Severe' },
-    { id: 'DET-004', cls: 'building', raw: 'building', bbox: [840, 110, 185, 118], conf: 0.85, sev: 'Moderate' },
-  ];
-
-  const records: DetectionRecord[] = [];
-  for (const item of sampleBoxes) {
-    const geo = georeferenceBbox(item.bbox, DEFAULT_CAMERA_INTRINSICS, telemetry);
-    if (!geo.ok) continue;
-    records.push({
-      id: item.id,
-      object_class: item.cls,
-      raw_label: item.raw,
-      confidence: item.conf,
-      bbox_px: item.bbox,
-      latitude: geo.latitude,
-      longitude: geo.longitude,
-      altitude_m: geo.altitude_m,
-      positional_error_m: 1.82,
-      damage_severity: item.sev,
-      source: 'mediapipe-edge-harness',
-      timestamp: telemetry.timestampIso,
-    });
-  }
-  return records;
-}
 
 /**
  * Primary AegisISRO Command Center shell coordinating GIS telemetry,
@@ -166,12 +88,7 @@ export default function AegisCommandCenter() {
     base64?: string;
     mimeType?: 'image/jpeg';
   }>({});
-  const [healthInfo, setHealthInfo] = useState<{
-    geminiConfigured: boolean;
-    backupKeysCount: number;
-    microModel: string;
-    orchestratorModel: string;
-  } | null>(null);
+  const [healthInfo, setHealthInfo] = useState<CommandHealthInfo | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
 
   const showActionFeedback = useCallback((message: string) => {
@@ -185,125 +102,34 @@ export default function AegisCommandCenter() {
     return () => clearTimeout(id);
   }, [actionToast]);
 
-  const fetchRoutesForContext = useCallback(async (ctx: VerifiedGISContext) => {
-    const topFacilities = ctx.facilities.slice(0, 3);
-    if (topFacilities.length === 0) {
-      setRoutes([]);
-      return;
+  const loadScenarioContext = useCallback(async (params: ScenarioLoadParams) => {
+    setLoadingContext(true);
+    setErrorBanner(null);
+    setStatusMessage(`Fetching live Open-Meteo & OSM GIS data for ${params.name}...`);
+
+    try {
+      const enriched = await fetchEnrichedScenarioContext(params);
+      const nextTelemetry = createFallbackTelemetry(
+        params.lat,
+        params.lon,
+        params.telemetryOverride
+      );
+      setGisContext(enriched);
+      setUavTelemetry(nextTelemetry);
+      setDetections(createInitialDetections(nextTelemetry));
+      setPipeline(null);
+      setRoutes(await fetchRoutesForGisContext(enriched));
+      setStatusMessage(
+        `Loaded verified GIS context for ${enriched.name} (${enriched.facilities.length} OSM facilities).`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorBanner(`GIS context load failed: ${msg}`);
+      setStatusMessage(`GIS context load encountered an error: ${msg}`);
+    } finally {
+      setLoadingContext(false);
     }
-
-    const fetched = await Promise.all(
-      topFacilities.map(async (fac) => {
-        try {
-          const res = await fetch('/api/data/route', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              origin: { lat: fac.lat, lon: fac.lon },
-              destination: { lat: ctx.center.lat, lon: ctx.center.lon },
-              hazardType: ctx.hazardType,
-            }),
-          });
-          if (res.ok) {
-            const json = (await res.json()) as { route: RouteResult };
-            return {
-              ...json.route,
-              origin: { ...json.route.origin, name: fac.name },
-              destination: { ...json.route.destination, name: ctx.name },
-            };
-          }
-        } catch {
-          // Use local geodesic fallback
-        }
-        const fb = buildGeodesicRouteFallback(
-          fac.lat,
-          fac.lon,
-          ctx.center.lat,
-          ctx.center.lon,
-          ctx.hazardType,
-          ctx.floodPolygon
-        );
-        return {
-          ...fb,
-          origin: { ...fb.origin, name: fac.name },
-          destination: { ...fb.destination, name: ctx.name },
-        };
-      })
-    );
-    setRoutes(fetched);
   }, []);
-
-  const loadScenarioContext = useCallback(
-    async (params: {
-      scenarioId: string;
-      lat: number;
-      lon: number;
-      hazardType: VerifiedGISContext['hazardType'];
-      name: string;
-      preDate?: string;
-      postDate?: string;
-      telemetryOverride?: UAVTelemetry;
-      eqMeta?: VerifiedGISContext['earthquakeMeta'];
-    }) => {
-      setLoadingContext(true);
-      setErrorBanner(null);
-      setStatusMessage(`Fetching live Open-Meteo & OSM GIS data for ${params.name}...`);
-
-      try {
-        const qs = new URLSearchParams({
-          lat: String(params.lat),
-          lon: String(params.lon),
-          scenarioId: params.scenarioId,
-          hazardType: params.hazardType,
-          name: params.name,
-        });
-        if (params.preDate) qs.set('preDate', params.preDate);
-        if (params.postDate) qs.set('postDate', params.postDate);
-
-        const res = await fetch(`/api/data/context?${qs.toString()}`);
-        if (!res.ok) {
-          throw new Error(`Context API returned HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as { context: VerifiedGISContext };
-        const enriched: VerifiedGISContext = params.eqMeta
-          ? {
-              ...data.context,
-              earthquakeMeta: params.eqMeta,
-              sources: Array.from(
-                new Set([...data.context.sources, 'USGS Earthquake Feed'])
-              ),
-            }
-          : data.context;
-
-        setGisContext(enriched);
-        const nextTelemetry: UAVTelemetry = params.telemetryOverride ?? {
-          lat: params.lat,
-          lon: params.lon,
-          altAGL: 80,
-          yawDeg: 15,
-          pitchDeg: -82,
-          rollDeg: 0.3,
-          timestampIso: new Date().toISOString(),
-          gnssAccuracyM: 1.5,
-          gimbalDriftDeg: 0.5,
-        };
-        setUavTelemetry(nextTelemetry);
-        setDetections(createInitialDetections(nextTelemetry));
-        setPipeline(null);
-        await fetchRoutesForContext(enriched);
-        setStatusMessage(
-          `Loaded verified GIS context for ${enriched.name} (${enriched.facilities.length} OSM facilities).`
-        );
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setErrorBanner(`GIS context load failed: ${msg}`);
-        setStatusMessage(`GIS context load encountered an error: ${msg}`);
-      } finally {
-        setLoadingContext(false);
-      }
-    },
-    [fetchRoutesForContext]
-  );
 
   useEffect(() => {
     const chennai = SCENARIO_PRESETS[0]!;
@@ -317,53 +143,12 @@ export default function AegisCommandCenter() {
       postDate: chennai.postDate,
       telemetryOverride: chennai.defaultUavTelemetry,
     });
-
-    fetch('/api/data/live-events')
-      .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (
-          data: {
-            eonetEvents?: LiveDisasterEvent[];
-            usgsEarthquakes?: LiveDisasterEvent[];
-            events?: LiveDisasterEvent[];
-          } | null
-        ) => {
-          if (!data) return;
-          const combined = data.events ?? [
-            ...(data.eonetEvents ?? []),
-            ...(data.usgsEarthquakes ?? []),
-          ];
-          if (combined.length > 0) setLiveEvents(combined);
-        }
-      )
-      .catch(() => {
-        // Non-fatal if offline
-      });
-
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (
-          data: {
-            geminiConfigured?: boolean;
-            backupKeysCount?: number;
-            activeModels?: { micro: string; orchestrator: string };
-          } | null
-        ) => {
-          if (data) {
-            setHealthInfo({
-              geminiConfigured: Boolean(data.geminiConfigured),
-              backupKeysCount: data.backupKeysCount ?? 0,
-              microModel: data.activeModels?.micro ?? 'gemini-3.5-flash-lite',
-              orchestratorModel:
-                data.activeModels?.orchestrator ?? 'gemini-3.8-flash',
-            });
-          }
-        }
-      )
-      .catch(() => {
-        // Non-fatal
-      });
+    void fetchLiveEventsFeed().then((events) => {
+      if (events.length > 0) setLiveEvents(events);
+    });
+    void fetchApiHealthSummary().then((summary) => {
+      if (summary) setHealthInfo(summary);
+    });
   }, [loadScenarioContext]);
 
   const handleSelectPreset = (presetId: string) => {
@@ -413,85 +198,22 @@ export default function AegisCommandCenter() {
     });
   };
 
-  const callMicroAgent = async <T,>(
-    agent: AgentName,
-    extraBody: Record<string, unknown> = {}
-  ): Promise<MicroAgentStepResult<T>> => {
-    const res = await fetch(`/api/agents/${agent}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        gisContext,
-        detections,
-        routes,
-        inventory,
-        ...extraBody,
-      }),
-    });
-    const json = (await res.json()) as {
-      result?: MicroAgentStepResult<T>;
-      error?: string;
-    };
-    if (!res.ok || !json.result) {
-      throw new Error(json.error ?? `Agent ${agent} returned HTTP ${res.status}`);
-    }
-    return json.result;
-  };
-
   const handleRunFullPipeline = async () => {
-    const startedAt = Date.now();
     setRunningAgent('all');
     setErrorBanner(null);
 
     try {
-      setStatusMessage(
-        'Step 1/4: Running Vision & Spatial micro-agents in parallel...'
+      const result = await executeFullAgentPipeline(
+        { gisContext, detections, routes, inventory },
+        capturedFrame,
+        (agent, msg) => {
+          setRunningAgent(agent === 'vision' ? 'all' : agent);
+          setStatusMessage(msg);
+        }
       );
-      const [vision, spatial] = await Promise.all([
-        callMicroAgent<VisionAgentOutput>('vision', {
-          uavFrameBase64: capturedFrame.base64,
-          uavFrameMimeType: capturedFrame.mimeType,
-        }),
-        callMicroAgent<SpatialAgentOutput>('spatial'),
-      ]);
-
-      setStatusMessage('Step 2/4: Running Damage assessment micro-agent...');
-      setRunningAgent('damage');
-      const damage = await callMicroAgent<DamageAgentOutput>('damage', {
-        visionOutput: vision.output,
-      });
-
-      setStatusMessage('Step 3/4: Running Priority Triage micro-agent...');
-      setRunningAgent('triage');
-      const triage = await callMicroAgent<TriageAgentOutput>('triage', {
-        visionOutput: vision.output,
-        damageOutput: damage.output,
-        spatialOutput: spatial.output,
-      });
-
-      setStatusMessage(
-        'Step 4/4: Running Dispatch Orchestrator micro-agent...'
-      );
-      setRunningAgent('dispatch');
-      const dispatch = await callMicroAgent<EmergencyResponsePlan>('dispatch', {
-        visionOutput: vision.output,
-        damageOutput: damage.output,
-        spatialOutput: spatial.output,
-        triageOutput: triage.output,
-      });
-
-      const totalLatencyMs = Math.max(1, Date.now() - startedAt);
-      setPipeline({
-        vision,
-        damage,
-        spatial,
-        triage,
-        dispatch,
-        totalLatencyMs,
-        completedAt: new Date().toISOString(),
-      });
+      setPipeline(result);
       showActionFeedback(
-        `5-Agent Pipeline complete in ${totalLatencyMs}ms (${dispatch.engine}: ${dispatch.modelUsed}).`
+        `5-Agent Pipeline complete in ${result.totalLatencyMs}ms (${result.dispatch.engine}: ${result.dispatch.modelUsed}).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -508,25 +230,29 @@ export default function AegisCommandCenter() {
     setStatusMessage(`Re-running ${agent} micro-agent...`);
 
     try {
-      const result = await callMicroAgent<unknown>(agent, {
-        visionOutput: pipeline?.vision.output,
-        damageOutput: pipeline?.damage.output,
-        spatialOutput: pipeline?.spatial.output,
-        triageOutput: pipeline?.triage.output,
-        uavFrameBase64: agent === 'vision' ? capturedFrame.base64 : undefined,
-        uavFrameMimeType:
-          agent === 'vision' ? capturedFrame.mimeType : undefined,
-        bypassCache: true,
-      });
-
-      setPipeline((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          [agent]: result,
-          completedAt: new Date().toISOString(),
-        } as PipelineExecutionResult;
-      });
+      const result = await callMicroAgent<unknown>(
+        agent,
+        { gisContext, detections, routes, inventory },
+        {
+          visionOutput: pipeline?.vision.output,
+          damageOutput: pipeline?.damage.output,
+          spatialOutput: pipeline?.spatial.output,
+          triageOutput: pipeline?.triage.output,
+          uavFrameBase64: agent === 'vision' ? capturedFrame.base64 : undefined,
+          uavFrameMimeType:
+            agent === 'vision' ? capturedFrame.mimeType : undefined,
+          bypassCache: true,
+        }
+      );
+      setPipeline((prev) =>
+        prev
+          ? ({
+              ...prev,
+              [agent]: result,
+              completedAt: new Date().toISOString(),
+            } as PipelineExecutionResult)
+          : prev
+      );
       showActionFeedback(
         `${agent} micro-agent updated (${result.engine} • ${result.latencyMs}ms).`
       );
@@ -553,34 +279,10 @@ export default function AegisCommandCenter() {
     []
   );
 
-  const activeEngineSummary = useMemo(() => {
-    if (!pipeline) {
-      if (healthInfo && !healthInfo.geminiConfigured) {
-        return {
-          isGemini: false,
-          label:
-            'Deterministic Spatial Fallback Ready (Set GEMINI_API_KEY for Live Gemini)',
-        };
-      }
-      return {
-        isGemini: true,
-        label: healthInfo
-          ? `Live Google Gemini Ready (${healthInfo.microModel} / ${healthInfo.orchestratorModel})`
-          : 'Google Gemini 3.x Cascade Ready',
-      };
-    }
-    const d = pipeline.dispatch;
-    if (d.engine === 'Live Google Gemini') {
-      return {
-        isGemini: true,
-        label: `Engine: Live Google Gemini (${d.modelUsed} • ${d.latencyMs}ms)`,
-      };
-    }
-    return {
-      isGemini: false,
-      label: `Engine: Deterministic Spatial Fallback (Gemini Unavailable: ${d.fallbackReason ?? 'Quota/Key'})`,
-    };
-  }, [pipeline, healthInfo]);
+  const activeEngineSummary = useMemo(
+    () => summarizeEngineState(pipeline, healthInfo),
+    [pipeline, healthInfo]
+  );
 
   const activePresetMeta = SCENARIO_PRESETS.find(
     (p) => p.id === selectedPresetId

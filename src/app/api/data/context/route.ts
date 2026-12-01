@@ -149,10 +149,125 @@ function isoDaysAgo(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+interface FloodApiPayload {
+  daily?: {
+    river_discharge?: Array<number | null>;
+    river_discharge_mean?: Array<number | null>;
+    river_discharge_max?: Array<number | null>;
+  };
+}
+
+interface WeatherApiPayload {
+  current?: {
+    temperature_2m?: number | null;
+    precipitation?: number | null;
+    wind_speed_10m?: number | null;
+  };
+  daily?: { precipitation_sum?: Array<number | null> };
+}
+
+function parseHydrologyTelemetry(
+  res: PromiseSettledResult<FloodApiPayload>
+): VerifiedGISContext['hydrology'] {
+  if (res.status !== 'fulfilled' || !res.value.daily) {
+    return {
+      currentDischargeM3s: null,
+      meanDischargeM3s: null,
+      maxDischargeM3s: null,
+      dischargeRatio: null,
+      source: 'Hydrology Feed Temporarily Unavailable',
+    };
+  }
+  const rd = (res.value.daily.river_discharge ?? []).filter(
+    (v): v is number => typeof v === 'number'
+  );
+  const rdm = (res.value.daily.river_discharge_mean ?? []).filter(
+    (v): v is number => typeof v === 'number'
+  );
+  const rdMax = (res.value.daily.river_discharge_max ?? []).filter(
+    (v): v is number => typeof v === 'number'
+  );
+  if (rd.length === 0) {
+    return {
+      currentDischargeM3s: null,
+      meanDischargeM3s: null,
+      maxDischargeM3s: null,
+      dischargeRatio: null,
+      source: 'Hydrology Feed Temporarily Unavailable',
+    };
+  }
+
+  const currentDischargeM3s = Number((rd[rd.length - 1] ?? 0).toFixed(2));
+  const meanDischargeM3s =
+    rdm.length > 0
+      ? Number((rdm.reduce((a, b) => a + b, 0) / rdm.length).toFixed(2))
+      : null;
+  const maxDischargeM3s =
+    rdMax.length > 0 ? Number(Math.max(...rdMax).toFixed(2)) : null;
+  const dischargeRatio =
+    meanDischargeM3s && meanDischargeM3s > 0
+      ? Number((currentDischargeM3s / meanDischargeM3s).toFixed(2))
+      : null;
+
+  return {
+    currentDischargeM3s,
+    meanDischargeM3s,
+    maxDischargeM3s,
+    dischargeRatio,
+    source: 'Open-Meteo Global Flood API (GloFAS v4)',
+  };
+}
+
+function parseWeatherTelemetry(
+  res: PromiseSettledResult<WeatherApiPayload>
+): VerifiedGISContext['weather'] {
+  if (res.status !== 'fulfilled') {
+    return {
+      temperatureC: null,
+      currentPrecipitationMm: null,
+      windSpeedKmh: null,
+      sevenDayRainMm: null,
+      source: 'Open-Meteo Weather (Unavailable)',
+    };
+  }
+  const curr = res.value.current;
+  const dailyRain = (res.value.daily?.precipitation_sum ?? []).filter(
+    (v): v is number => typeof v === 'number'
+  );
+  return {
+    temperatureC: curr?.temperature_2m ?? null,
+    currentPrecipitationMm: curr?.precipitation ?? null,
+    windSpeedKmh: curr?.wind_speed_10m ?? null,
+    sevenDayRainMm:
+      dailyRain.length > 0
+        ? Number(dailyRain.slice(0, 7).reduce((a, b) => a + b, 0).toFixed(1))
+        : null,
+    source: 'Open-Meteo Forecast & Precipitation API',
+  };
+}
+
+function formatContextJson(context: VerifiedGISContext, cached: boolean) {
+  return NextResponse.json({
+    coordinates: context.center,
+    elevationM: context.elevationM,
+    hydrology: context.hydrology,
+    weather: context.weather,
+    facilities: context.facilities,
+    facilitiesSource: context.facilitiesSource,
+    sarDemFloodPolygon: context.floodPolygon,
+    fetchedAt: context.fetchedAt,
+    context,
+    cached,
+  });
+}
+
+/**
+ * Proxies live Open-Meteo hydrology/weather/90m DEM and OpenStreetMap Overpass
+ * facilities for the requested coordinates with 10-minute TTL caching.
+ */
 export async function GET(req: NextRequest) {
   const rawParams = Object.fromEntries(req.nextUrl.searchParams.entries());
   const parsed = coordinatesQuerySchema.safeParse(rawParams);
-
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -173,7 +288,9 @@ export async function GET(req: NextRequest) {
   const hazardType: DisasterHazardType =
     parsed.data.hazardType ?? preset?.hazardType ?? 'Flood';
   const name = sanitizeText(
-    parsed.data.name ?? preset?.name ?? `Live Sector (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
+    parsed.data.name ??
+      preset?.name ??
+      `Live Sector (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
     160
   );
   const preDate = parsed.data.preDate ?? preset?.preDate ?? isoDaysAgo(14);
@@ -182,40 +299,14 @@ export async function GET(req: NextRequest) {
   const cacheKey = `${scenarioId}:${lat.toFixed(4)}:${lon.toFixed(4)}:${hazardType}`;
   const cached = contextCache.get(cacheKey);
   if (cached) {
-    return NextResponse.json({
-      coordinates: cached.center,
-      elevationM: cached.elevationM,
-      hydrology: cached.hydrology,
-      weather: cached.weather,
-      facilities: cached.facilities,
-      facilitiesSource: cached.facilitiesSource,
-      sarDemFloodPolygon: cached.floodPolygon,
-      fetchedAt: cached.fetchedAt,
-      context: cached,
-      cached: true,
-    });
+    return formatContextJson(cached, true);
   }
 
   const [floodRes, weatherRes, elevRes, osmRes] = await Promise.allSettled([
-    fetchJsonWithTimeout<{
-      daily?: {
-        river_discharge?: Array<number | null>;
-        river_discharge_mean?: Array<number | null>;
-        river_discharge_max?: Array<number | null>;
-      };
-    }>(
+    fetchJsonWithTimeout<FloodApiPayload>(
       `https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lon}&daily=river_discharge,river_discharge_mean,river_discharge_max&past_days=14&forecast_days=7`
     ),
-    fetchJsonWithTimeout<{
-      current?: {
-        temperature_2m?: number | null;
-        precipitation?: number | null;
-        wind_speed_10m?: number | null;
-      };
-      daily?: {
-        precipitation_sum?: Array<number | null>;
-      };
-    }>(
+    fetchJsonWithTimeout<WeatherApiPayload>(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,precipitation,rain,wind_speed_10m&daily=precipitation_sum&past_days=7`
     ),
     fetchJsonWithTimeout<{ elevation?: number[] }>(
@@ -224,97 +315,30 @@ export async function GET(req: NextRequest) {
     fetchOverpassFacilities(lat, lon),
   ]);
 
-  let currentDischarge: number | null = null;
-  let meanDischarge: number | null = null;
-  let maxDischarge: number | null = null;
-  let dischargeRatio: number | null = null;
-  let hydrologySource = 'Hydrology Feed Temporarily Unavailable';
-
-  if (floodRes.status === 'fulfilled' && floodRes.value.daily) {
-    const rd = (floodRes.value.daily.river_discharge ?? []).filter(
-      (v): v is number => typeof v === 'number'
-    );
-    const rdm = (floodRes.value.daily.river_discharge_mean ?? []).filter(
-      (v): v is number => typeof v === 'number'
-    );
-    const rdMax = (floodRes.value.daily.river_discharge_max ?? []).filter(
-      (v): v is number => typeof v === 'number'
-    );
-
-    if (rd.length > 0) {
-      currentDischarge = Number((rd[rd.length - 1] ?? 0).toFixed(2));
-      meanDischarge =
-        rdm.length > 0
-          ? Number(
-              (rdm.reduce((a, b) => a + b, 0) / rdm.length).toFixed(2)
-            )
-          : null;
-      maxDischarge =
-        rdMax.length > 0 ? Number(Math.max(...rdMax).toFixed(2)) : null;
-      dischargeRatio =
-        meanDischarge && meanDischarge > 0
-          ? Number((currentDischarge / meanDischarge).toFixed(2))
-          : null;
-      hydrologySource = 'Open-Meteo Global Flood API (GloFAS v4)';
-    }
-  }
-
-  let temperatureC: number | null = null;
-  let currentPrecipitationMm: number | null = null;
-  let windSpeedKmh: number | null = null;
-  let sevenDayRainMm: number | null = null;
-  let weatherSource = 'Open-Meteo Weather (Unavailable)';
-
-  if (weatherRes.status === 'fulfilled') {
-    const curr = weatherRes.value.current;
-    const dailyRain = (weatherRes.value.daily?.precipitation_sum ?? []).filter(
-      (v): v is number => typeof v === 'number'
-    );
-    temperatureC = curr?.temperature_2m ?? null;
-    currentPrecipitationMm = curr?.precipitation ?? null;
-    windSpeedKmh = curr?.wind_speed_10m ?? null;
-    sevenDayRainMm =
-      dailyRain.length > 0
-        ? Number(dailyRain.slice(0, 7).reduce((a, b) => a + b, 0).toFixed(1))
-        : null;
-    weatherSource = 'Open-Meteo Forecast & Precipitation API';
-  }
-
+  const hydrology = parseHydrologyTelemetry(floodRes);
+  const weather = parseWeatherTelemetry(weatherRes);
   const elevationM =
     elevRes.status === 'fulfilled' &&
     Array.isArray(elevRes.value.elevation) &&
     typeof elevRes.value.elevation[0] === 'number'
       ? Number(elevRes.value.elevation[0].toFixed(1))
       : null;
-
   const elevationSource =
     elevationM !== null
       ? 'Open-Meteo 90m Copernicus DEM'
       : 'Open-Meteo 90m DEM (Unavailable)';
-
   const facilities =
     osmRes.status === 'fulfilled' ? osmRes.value.facilities : [];
   const facilitiesSource =
     osmRes.status === 'fulfilled'
       ? osmRes.value.source
       : 'OpenStreetMap Overpass (Unavailable)';
-
   const floodPolygon = buildModeledFloodPolygon(
     lat,
     lon,
     elevationM,
-    dischargeRatio,
+    hydrology.dischargeRatio,
     hazardType
-  );
-
-  const sources = Array.from(
-    new Set([
-      hydrologySource,
-      weatherSource,
-      elevationSource,
-      facilitiesSource,
-      'NASA GIBS MODIS Terra WMTS',
-    ])
   );
 
   const context: VerifiedGISContext = {
@@ -326,42 +350,26 @@ export async function GET(req: NextRequest) {
     postDate,
     elevationM,
     elevationSource,
-    hydrology: {
-      currentDischargeM3s: currentDischarge,
-      meanDischargeM3s: meanDischarge,
-      maxDischargeM3s: maxDischarge,
-      dischargeRatio,
-      source: hydrologySource,
-    },
-    weather: {
-      temperatureC,
-      currentPrecipitationMm,
-      windSpeedKmh,
-      sevenDayRainMm,
-      source: weatherSource,
-    },
+    hydrology,
+    weather,
     facilities,
     facilitiesSource,
     floodPolygon,
     populationDensityNote:
       preset?.populationDensityNote ??
       'Derived from OpenStreetMap critical facility density and local terrain context.',
-    sources,
+    sources: Array.from(
+      new Set([
+        hydrology.source,
+        weather.source,
+        elevationSource,
+        facilitiesSource,
+        'NASA GIBS MODIS Terra WMTS',
+      ])
+    ),
     fetchedAt: new Date().toISOString(),
   };
 
   contextCache.set(cacheKey, context);
-
-  return NextResponse.json({
-    coordinates: context.center,
-    elevationM: context.elevationM,
-    hydrology: context.hydrology,
-    weather: context.weather,
-    facilities: context.facilities,
-    facilitiesSource: context.facilitiesSource,
-    sarDemFloodPolygon: context.floodPolygon,
-    fetchedAt: context.fetchedAt,
-    context,
-    cached: false,
-  });
+  return formatContextJson(context, false);
 }

@@ -82,6 +82,71 @@ async function fetchWithTimeout(url: string, timeoutMs = 10_000): Promise<Respon
   }
 }
 
+function parseEonetEvents(rawEvents: EonetEvent[] | undefined): LiveDisasterEvent[] {
+  const results: LiveDisasterEvent[] = [];
+  for (const ev of rawEvents ?? []) {
+    const latestGeom = ev.geometry?.[ev.geometry.length - 1];
+    const pt = extractPointCoords(latestGeom?.coordinates);
+    if (!pt || !ev.id || !ev.title) continue;
+    const [lon, lat] = pt;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+
+    results.push({
+      id: `eonet-${ev.id}`,
+      title: ev.title,
+      category: mapEonetCategory(
+        ev.categories?.[0]?.id,
+        ev.categories?.[0]?.title
+      ),
+      lat: Number(lat.toFixed(5)),
+      lon: Number(lon.toFixed(5)),
+      date: latestGeom?.date ?? new Date().toISOString(),
+      sourceName: 'NASA EONET v3',
+      sourceUrl:
+        ev.link ?? `https://eonet.gsfc.nasa.gov/api/v3/events/${ev.id}`,
+    });
+  }
+  return results;
+}
+
+function parseUsgsEarthquakes(
+  rawFeatures: UsgsFeature[] | undefined
+): LiveDisasterEvent[] {
+  const results: LiveDisasterEvent[] = [];
+  const quakes = (rawFeatures ?? [])
+    .filter((f) => (f.properties?.mag ?? 0) >= 4.5)
+    .slice(0, 12);
+
+  for (const q of quakes) {
+    const coords = q.geometry?.coordinates;
+    if (!coords || coords.length < 2 || !q.id) continue;
+    const [lon, lat, depthKm = 10] = coords;
+    const mag = q.properties?.mag ?? 4.5;
+    results.push({
+      id: `usgs-${q.id}`,
+      title:
+        q.properties?.title ??
+        `M${mag.toFixed(1)} Earthquake — ${q.properties?.place ?? 'Verified USGS Event'}`,
+      category: 'Earthquake',
+      lat: Number(lat.toFixed(5)),
+      lon: Number(lon.toFixed(5)),
+      date: q.properties?.time
+        ? new Date(q.properties.time).toISOString()
+        : new Date().toISOString(),
+      sourceName: 'USGS Earthquake Feed',
+      sourceUrl:
+        q.properties?.url ??
+        `https://earthquake.usgs.gov/earthquakes/eventpage/${q.id}`,
+      magnitude: Number(mag.toFixed(1)),
+      depthKm: Number((depthKm ?? 10).toFixed(1)),
+    });
+  }
+  return results;
+}
+
+/**
+ * Aggregates active NASA EONET v3 events and USGS M>=4.5 earthquakes with 10-minute caching.
+ */
 export async function GET() {
   const cached = liveEventsCache.get('global-live-events');
   if (cached) {
@@ -97,66 +162,21 @@ export async function GET() {
     ).then((r) => (r.ok ? (r.json() as Promise<{ features?: UsgsFeature[] }>) : null)),
   ]);
 
-  const eonetEvents: LiveDisasterEvent[] = [];
-  const usgsEarthquakes: LiveDisasterEvent[] = [];
-  const sources: string[] = [];
+  const eonetEvents =
+    eonetRes.status === 'fulfilled' && eonetRes.value?.events
+      ? parseEonetEvents(eonetRes.value.events)
+      : [];
+  const usgsEarthquakes =
+    usgsRes.status === 'fulfilled' && usgsRes.value?.features
+      ? parseUsgsEarthquakes(usgsRes.value.features)
+      : [];
 
+  const sources: string[] = [];
   if (eonetRes.status === 'fulfilled' && eonetRes.value?.events) {
     sources.push('NASA EONET v3');
-    for (const ev of eonetRes.value.events) {
-      const latestGeom = ev.geometry?.[ev.geometry.length - 1];
-      const pt = extractPointCoords(latestGeom?.coordinates);
-      if (!pt || !ev.id || !ev.title) continue;
-      const [lon, lat] = pt;
-      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
-
-      eonetEvents.push({
-        id: `eonet-${ev.id}`,
-        title: ev.title,
-        category: mapEonetCategory(
-          ev.categories?.[0]?.id,
-          ev.categories?.[0]?.title
-        ),
-        lat: Number(lat.toFixed(5)),
-        lon: Number(lon.toFixed(5)),
-        date: latestGeom?.date ?? new Date().toISOString(),
-        sourceName: 'NASA EONET v3',
-        sourceUrl:
-          ev.link ?? `https://eonet.gsfc.nasa.gov/api/v3/events/${ev.id}`,
-      });
-    }
   }
-
   if (usgsRes.status === 'fulfilled' && usgsRes.value?.features) {
     sources.push('USGS Earthquake GeoJSON');
-    const quakes = usgsRes.value.features
-      .filter((f) => (f.properties?.mag ?? 0) >= 4.5)
-      .slice(0, 12);
-
-    for (const q of quakes) {
-      const coords = q.geometry?.coordinates;
-      if (!coords || coords.length < 2 || !q.id) continue;
-      const [lon, lat, depthKm = 10] = coords;
-      const mag = q.properties?.mag ?? 4.5;
-      usgsEarthquakes.push({
-        id: `usgs-${q.id}`,
-        title:
-          q.properties?.title ??
-          `M${mag.toFixed(1)} Earthquake — ${q.properties?.place ?? 'Verified USGS Event'}`,
-        category: 'Earthquake',
-        lat: Number(lat.toFixed(5)),
-        lon: Number(lon.toFixed(5)),
-        date: q.properties?.time
-          ? new Date(q.properties.time).toISOString()
-          : new Date().toISOString(),
-        sourceName: 'USGS Earthquake Feed',
-        sourceUrl:
-          q.properties?.url ??
-          `https://earthquake.usgs.gov/earthquakes/eventpage/${q.id}`,
-        magnitude: Number(mag.toFixed(1)),
-        depthKm: Number((depthKm ?? 10).toFixed(1)),
-      });
-    }
   }
 
   const events = [...eonetEvents, ...usgsEarthquakes];
@@ -172,8 +192,5 @@ export async function GET() {
     liveEventsCache.set('global-live-events', payload);
   }
 
-  return NextResponse.json({
-    ...payload,
-    cached: false,
-  });
+  return NextResponse.json({ ...payload, cached: false });
 }
