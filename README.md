@@ -67,7 +67,7 @@ Under realistic UAV parameters (`80m AGL`, `±1.5m` GNSS, `±0.5°` IMU drift), 
 | **1. Code Quality** | TypeScript `strict: true`, `noUncheckedIndexedAccess: true`, zero `any` in `src/lib`/`src/agents`/`src/app/api`, JSDoc coverage, hydration-safe state | `npm run lint` + `npx tsc --noEmit` (`0` errors) |
 | **2. Security** | Server-only `GEMINI_API_KEY`, Zod validation on every route (`lat [-90,90]`, `lon [-180,180]`), MIME & `<= 25 MB` / `<= 4 MB` checks, IP rate limiter (`429`), security headers | `tests/security.test.ts` + grep secret scan |
 | **3. Efficiency** | Dynamic imports (`ssr: false`) for Leaflet & MediaPipe, NASA GIBS `maxNativeZoom: 9`, `Promise.allSettled`, 10m GIS + 5m agent caches, repo `< 1 MB` | `npm run build` + repo size audit |
-| **4. Testing** | 5 Vitest suites covering georeferencing `<=10m`, Turf spatial triage, RFC 7946/4180 exports, security validation, and Gemini 429 cascade + `/api/health` | `npm run test` (5/5 suites, 18/18 tests passing) |
+| **4. Testing** | 6 Vitest suites covering georeferencing `<=10m` (Chennai & Wayanad), Turf spatial triage, RFC 7946/4180 exports, security/rate-limiting, `/api/health`, `/api/data/*`, and Gemini 429 cascade | `npm run test` (6/6 suites, 23/23 tests passing) |
 | **5. Accessibility** | WCAG 2.1 AA high-contrast `#0B1120` theme, skip-to-content link, semantic landmarks, `ArrowLeft`/`ArrowRight` tablist navigation, icon+label severity pills, `aria-live="polite"` | Audited across all 4 tabs |
 | **6. Problem Alignment** | Chennai & Wayanad presets + live NASA/USGS picker, Pre/Post GIBS blend, ISRO DMSP SAR/Cartosat/Hyperspectral briefing, Jetson script, `.webm`/GeoJSON/CSV | Live smoke checks across all endpoints |
 

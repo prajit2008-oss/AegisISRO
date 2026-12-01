@@ -11,6 +11,7 @@ import {
   triageOutputZodSchema,
   visionOutputZodSchema,
 } from '@/agents/schemas';
+import { DEFAULT_RESOURCE_INVENTORY } from '@/lib/presets';
 import {
   agentRateLimiter,
   detectionRecordSchema,
@@ -20,7 +21,7 @@ import {
   routeItemSchema,
   validateBase64ImageSize,
 } from '@/lib/security';
-import type { VerifiedGISContext } from '@/types/aegis';
+import type { AgentName, VerifiedGISContext } from '@/types/aegis';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -40,6 +41,111 @@ const agentRequestSchema = z.object({
     .optional(),
   bypassCache: z.boolean().optional(),
 });
+
+type ParsedAgentRequest = z.infer<typeof agentRequestSchema>;
+
+const VALID_AGENTS = new Set<AgentName>([
+  'vision',
+  'damage',
+  'spatial',
+  'triage',
+  'dispatch',
+]);
+
+async function executeRequestedMicroAgent(
+  agent: AgentName,
+  data: ParsedAgentRequest,
+  gisContext: VerifiedGISContext
+) {
+  if (agent === 'vision') {
+    return runVisionAgent({
+      gisContext,
+      detections: data.detections,
+      uavFrameBase64: data.uavFrameBase64,
+      uavFrameMimeType: data.uavFrameMimeType,
+      bypassCache: data.bypassCache,
+    });
+  }
+
+  if (agent === 'spatial') {
+    return runSpatialAgent({
+      gisContext,
+      detections: data.detections,
+      routes: data.routes,
+      bypassCache: data.bypassCache,
+    });
+  }
+
+  const visionOutput =
+    data.visionOutput ??
+    (
+      await runVisionAgent({
+        gisContext,
+        detections: data.detections,
+        bypassCache: data.bypassCache,
+      })
+    ).output;
+
+  if (agent === 'damage') {
+    return runDamageAgent({
+      gisContext,
+      visionOutput,
+      bypassCache: data.bypassCache,
+    });
+  }
+
+  const damageOutput =
+    data.damageOutput ??
+    (
+      await runDamageAgent({
+        gisContext,
+        visionOutput,
+      })
+    ).output;
+
+  const spatialOutput =
+    data.spatialOutput ??
+    (
+      await runSpatialAgent({
+        gisContext,
+        detections: data.detections,
+        routes: data.routes,
+      })
+    ).output;
+
+  if (agent === 'triage') {
+    return runTriageAgent({
+      gisContext,
+      damageOutput,
+      spatialOutput,
+      detections: data.detections,
+      routes: data.routes,
+      bypassCache: data.bypassCache,
+    });
+  }
+
+  const triageOutput =
+    data.triageOutput ??
+    (
+      await runTriageAgent({
+        gisContext,
+        damageOutput,
+        spatialOutput,
+        detections: data.detections,
+        routes: data.routes,
+      })
+    ).output;
+
+  return runDispatchAgent({
+    gisContext,
+    visionOutput,
+    damageOutput,
+    spatialOutput,
+    triageOutput,
+    inventory: data.inventory ?? DEFAULT_RESOURCE_INVENTORY,
+    bypassCache: data.bypassCache,
+  });
+}
 
 /**
  * Executes an individual micro-agent (`vision`, `damage`, `spatial`, `triage`, or `dispatch`).
@@ -64,6 +170,15 @@ export async function POST(
   }
 
   const { agent } = await context.params;
+  if (!VALID_AGENTS.has(agent as AgentName)) {
+    return NextResponse.json(
+      {
+        error: `Unknown micro-agent "${agent}". Must be one of: vision, damage, spatial, triage, dispatch.`,
+      },
+      { status: 404 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -86,146 +201,11 @@ export async function POST(
       return NextResponse.json({ error: imgCheck.error }, { status: 400 });
     }
   }
-  const gisContext = data.gisContext as VerifiedGISContext;
 
-  if (agent === 'vision') {
-    const result = await runVisionAgent({
-      gisContext,
-      detections: data.detections,
-      uavFrameBase64: data.uavFrameBase64,
-      uavFrameMimeType: data.uavFrameMimeType,
-      bypassCache: data.bypassCache,
-    });
-    return NextResponse.json({ result });
-  }
-
-  if (agent === 'damage') {
-    const visionOutput =
-      data.visionOutput ??
-      (
-        await runVisionAgent({
-          gisContext,
-          detections: data.detections,
-          bypassCache: data.bypassCache,
-        })
-      ).output;
-
-    const result = await runDamageAgent({
-      gisContext,
-      visionOutput,
-      bypassCache: data.bypassCache,
-    });
-    return NextResponse.json({ result });
-  }
-
-  if (agent === 'spatial') {
-    const result = await runSpatialAgent({
-      gisContext,
-      detections: data.detections,
-      routes: data.routes,
-      bypassCache: data.bypassCache,
-    });
-    return NextResponse.json({ result });
-  }
-
-  if (agent === 'triage') {
-    const visionOutput =
-      data.visionOutput ??
-      (
-        await runVisionAgent({
-          gisContext,
-          detections: data.detections,
-        })
-      ).output;
-    const damageOutput =
-      data.damageOutput ??
-      (
-        await runDamageAgent({
-          gisContext,
-          visionOutput,
-        })
-      ).output;
-    const spatialOutput =
-      data.spatialOutput ??
-      (
-        await runSpatialAgent({
-          gisContext,
-          detections: data.detections,
-          routes: data.routes,
-        })
-      ).output;
-
-    const result = await runTriageAgent({
-      gisContext,
-      damageOutput,
-      spatialOutput,
-      detections: data.detections,
-      routes: data.routes,
-      bypassCache: data.bypassCache,
-    });
-    return NextResponse.json({ result });
-  }
-
-  if (agent === 'dispatch') {
-    const visionOutput =
-      data.visionOutput ??
-      (
-        await runVisionAgent({
-          gisContext,
-          detections: data.detections,
-        })
-      ).output;
-    const spatialOutput =
-      data.spatialOutput ??
-      (
-        await runSpatialAgent({
-          gisContext,
-          detections: data.detections,
-          routes: data.routes,
-        })
-      ).output;
-    const damageOutput =
-      data.damageOutput ??
-      (
-        await runDamageAgent({
-          gisContext,
-          visionOutput,
-        })
-      ).output;
-    const triageOutput =
-      data.triageOutput ??
-      (
-        await runTriageAgent({
-          gisContext,
-          damageOutput,
-          spatialOutput,
-          detections: data.detections,
-          routes: data.routes,
-        })
-      ).output;
-
-    const result = await runDispatchAgent({
-      gisContext,
-      visionOutput,
-      damageOutput,
-      spatialOutput,
-      triageOutput,
-      inventory: data.inventory ?? {
-        rescueBoats: 8,
-        ambulances: 6,
-        reconUavs: 3,
-        medicalTeams: 5,
-        reliefKits: 450,
-      },
-      bypassCache: data.bypassCache,
-    });
-    return NextResponse.json({ result });
-  }
-
-  return NextResponse.json(
-    {
-      error: `Unknown micro-agent "${agent}". Must be one of: vision, damage, spatial, triage, dispatch.`,
-    },
-    { status: 404 }
+  const result = await executeRequestedMicroAgent(
+    agent as AgentName,
+    data,
+    data.gisContext as VerifiedGISContext
   );
+  return NextResponse.json({ result });
 }

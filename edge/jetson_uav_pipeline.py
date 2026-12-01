@@ -167,9 +167,7 @@ class EdgeDetectorBackend:
             resized = cv2.resize(frame, (320, 320))
             blob = np.transpose(resized, (2, 0, 1))[None, ...].astype(np.float32) / 255.0
             outputs = self.session.run(None, {input_name: blob})
-            # Generic post-processing hook for exported SSD/YOLO ONNX models
-            _ = outputs
-            return []
+            return self._decode_onnx_outputs(outputs, frame.shape[1], frame.shape[0])
 
         # Deterministic synthetic benchmark boxes when no ONNX weights file is mounted
         h, w = frame.shape[:2]
@@ -178,6 +176,34 @@ class EdgeDetectorBackend:
             ("vehicle", 0.88, (int(w * 0.38), int(h * 0.48), 76, 36)),
             ("building", 0.86, (int(w * 0.65), int(h * 0.18), 180, 115)),
         ]
+
+    @staticmethod
+    def _decode_onnx_outputs(
+        outputs: List[np.ndarray],
+        frame_w: int,
+        frame_h: int,
+        conf_threshold: float = 0.35,
+    ) -> List[Tuple[str, float, Tuple[int, int, int, int]]]:
+        """Decodes standard [N, 6] (x1, y1, x2, y2, score, class_id) ONNX tensor rows."""
+        if not outputs:
+            return []
+        rows = np.squeeze(outputs[0])
+        if rows.ndim != 2 or rows.shape[1] < 6:
+            return []
+
+        class_map = {0: "person", 1: "vehicle", 2: "building", 3: "boat"}
+        decoded: List[Tuple[str, float, Tuple[int, int, int, int]]] = []
+        for row in rows:
+            score = float(row[4])
+            if score < conf_threshold:
+                continue
+            x1 = max(0, min(frame_w - 1, int(row[0] * frame_w if row[0] <= 1.0 else row[0])))
+            y1 = max(0, min(frame_h - 1, int(row[1] * frame_h if row[1] <= 1.0 else row[1])))
+            x2 = max(x1 + 1, min(frame_w, int(row[2] * frame_w if row[2] <= 1.0 else row[2])))
+            y2 = max(y1 + 1, min(frame_h, int(row[3] * frame_h if row[3] <= 1.0 else row[3])))
+            cls_name = class_map.get(int(row[5]), "other")
+            decoded.append((cls_name, round(score, 3), (x1, y1, x2 - x1, y2 - y1)))
+        return decoded[:12]
 
 
 def export_geojson(records: List[GeoreferencedDetection], out_path: Path) -> None:

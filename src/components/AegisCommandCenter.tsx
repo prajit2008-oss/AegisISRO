@@ -1,35 +1,15 @@
 'use client';
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import {
-  Activity,
-  AlertCircle,
-  CheckCircle2,
-  Compass,
-  Cpu,
-  Droplets,
-  Globe,
-  Hospital,
-  Layers,
-  MapPin,
-  Mountain,
-  Play,
-  Radar,
-  RefreshCw,
-  Ruler,
-  Satellite,
-  Shield,
-  Video,
-} from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import AccuracyLabPanel from '@/components/AccuracyLabPanel';
 import AgentStudioPanel from '@/components/AgentStudioPanel';
+import CommandHeader, {
+  type WorkspaceTab,
+} from '@/components/command/CommandHeader';
+import FacilityRouteSidebar from '@/components/command/FacilityRouteSidebar';
+import TelemetrySummaryGrid from '@/components/command/TelemetrySummaryGrid';
 import type { MapFocusTarget } from '@/components/DisasterMap';
 import EdgeVisionPanel from '@/components/EdgeVisionPanel';
 import {
@@ -65,13 +45,11 @@ import type {
 const DisasterMap = dynamic(() => import('@/components/DisasterMap'), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[480px] items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-xs text-slate-400">
+    <div className="flex h-[480px] items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-xs text-slate-300">
       Loading Interactive GIS Map &amp; NASA GIBS Satellite Layers...
     </div>
   ),
 });
-
-type WorkspaceTab = 'map' | 'vision' | 'agents' | 'accuracy';
 
 function createInitialGisContext(presetIndex = 0): VerifiedGISContext {
   const preset = SCENARIO_PRESETS[presetIndex] ?? SCENARIO_PRESETS[0]!;
@@ -124,38 +102,10 @@ function createInitialDetections(telemetry: UAVTelemetry): DetectionRecord[] {
     conf: number;
     sev: DetectionRecord['damage_severity'];
   }> = [
-    {
-      id: 'DET-001',
-      cls: 'person',
-      raw: 'person',
-      bbox: [270, 162, 28, 40],
-      conf: 0.91,
-      sev: 'Critical',
-    },
-    {
-      id: 'DET-002',
-      cls: 'person',
-      raw: 'person',
-      bbox: [925, 155, 28, 40],
-      conf: 0.88,
-      sev: 'Critical',
-    },
-    {
-      id: 'DET-003',
-      cls: 'vehicle',
-      raw: 'car',
-      bbox: [430, 344, 72, 34],
-      conf: 0.89,
-      sev: 'Severe',
-    },
-    {
-      id: 'DET-004',
-      cls: 'building',
-      raw: 'building',
-      bbox: [840, 110, 185, 118],
-      conf: 0.85,
-      sev: 'Moderate',
-    },
+    { id: 'DET-001', cls: 'person', raw: 'person', bbox: [270, 162, 28, 40], conf: 0.91, sev: 'Critical' },
+    { id: 'DET-002', cls: 'person', raw: 'person', bbox: [925, 155, 28, 40], conf: 0.88, sev: 'Critical' },
+    { id: 'DET-003', cls: 'vehicle', raw: 'car', bbox: [430, 344, 72, 34], conf: 0.89, sev: 'Severe' },
+    { id: 'DET-004', cls: 'building', raw: 'building', bbox: [840, 110, 185, 118], conf: 0.85, sev: 'Moderate' },
   ];
 
   const records: DetectionRecord[] = [];
@@ -180,6 +130,10 @@ function createInitialDetections(telemetry: UAVTelemetry): DetectionRecord[] {
   return records;
 }
 
+/**
+ * Primary AegisISRO Command Center shell coordinating GIS telemetry,
+ * Edge UAV computer vision, the 5-micro-agent orchestrator, and Accuracy Lab.
+ */
 export default function AegisCommandCenter() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('map');
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
@@ -201,9 +155,7 @@ export default function AegisCommandCenter() {
     DEFAULT_RESOURCE_INVENTORY
   );
   const [pipeline, setPipeline] = useState<PipelineExecutionResult | null>(null);
-  const [runningAgent, setRunningAgent] = useState<AgentName | 'all' | null>(
-    null
-  );
+  const [runningAgent, setRunningAgent] = useState<AgentName | 'all' | null>(null);
   const [loadingContext, setLoadingContext] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string>(
     'Initialized AegisISRO with Chennai Cyclone Michaung Flood Basin.'
@@ -221,12 +173,6 @@ export default function AegisCommandCenter() {
     orchestratorModel: string;
   } | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
-  const tabButtonRefs = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>({
-    map: null,
-    vision: null,
-    agents: null,
-    accuracy: null,
-  });
 
   const showActionFeedback = useCallback((message: string) => {
     setActionToast(message);
@@ -359,7 +305,6 @@ export default function AegisCommandCenter() {
     [fetchRoutesForContext]
   );
 
-  // Initial load: Chennai Flood Basin live GIS + global NASA EONET / USGS events
   useEffect(() => {
     const chennai = SCENARIO_PRESETS[0]!;
     void loadScenarioContext({
@@ -444,9 +389,7 @@ export default function AegisCommandCenter() {
     if (!ev) return;
     setSelectedPresetId('live-event');
     const eventDay = ev.date.slice(0, 10);
-    const preDay = new Date(
-      new Date(ev.date).getTime() - 10 * 86_400_000
-    )
+    const preDay = new Date(new Date(ev.date).getTime() - 10 * 86_400_000)
       .toISOString()
       .slice(0, 10);
 
@@ -547,7 +490,7 @@ export default function AegisCommandCenter() {
         totalLatencyMs,
         completedAt: new Date().toISOString(),
       });
-      setStatusMessage(
+      showActionFeedback(
         `5-Agent Pipeline complete in ${totalLatencyMs}ms (${dispatch.engine}: ${dispatch.modelUsed}).`
       );
     } catch (err) {
@@ -565,43 +508,27 @@ export default function AegisCommandCenter() {
     setStatusMessage(`Re-running ${agent} micro-agent...`);
 
     try {
-      const res = await fetch(`/api/agents/${agent}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gisContext,
-          detections,
-          routes,
-          inventory,
-          visionOutput: pipeline?.vision.output,
-          damageOutput: pipeline?.damage.output,
-          spatialOutput: pipeline?.spatial.output,
-          triageOutput: pipeline?.triage.output,
-          uavFrameBase64:
-            agent === 'vision' ? capturedFrame.base64 : undefined,
-          uavFrameMimeType:
-            agent === 'vision' ? capturedFrame.mimeType : undefined,
-          bypassCache: true,
-        }),
+      const result = await callMicroAgent<unknown>(agent, {
+        visionOutput: pipeline?.vision.output,
+        damageOutput: pipeline?.damage.output,
+        spatialOutput: pipeline?.spatial.output,
+        triageOutput: pipeline?.triage.output,
+        uavFrameBase64: agent === 'vision' ? capturedFrame.base64 : undefined,
+        uavFrameMimeType:
+          agent === 'vision' ? capturedFrame.mimeType : undefined,
+        bypassCache: true,
       });
-      const json = (await res.json()) as {
-        result?: MicroAgentStepResult<unknown>;
-        error?: string;
-      };
-      if (!res.ok || !json.result) {
-        throw new Error(json.error ?? `HTTP ${res.status}`);
-      }
 
       setPipeline((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
-          [agent]: json.result,
+          [agent]: result,
           completedAt: new Date().toISOString(),
         } as PipelineExecutionResult;
       });
-      setStatusMessage(
-        `${agent} micro-agent updated (${json.result.engine} • ${json.result.latencyMs}ms).`
+      showActionFeedback(
+        `${agent} micro-agent updated (${result.engine} • ${result.latencyMs}ms).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -631,7 +558,8 @@ export default function AegisCommandCenter() {
       if (healthInfo && !healthInfo.geminiConfigured) {
         return {
           isGemini: false,
-          label: 'Deterministic Spatial Fallback Ready (Set GEMINI_API_KEY for Live Gemini)',
+          label:
+            'Deterministic Spatial Fallback Ready (Set GEMINI_API_KEY for Live Gemini)',
         };
       }
       return {
@@ -658,213 +586,28 @@ export default function AegisCommandCenter() {
     (p) => p.id === selectedPresetId
   );
 
-  const tabOrder: WorkspaceTab[] = ['map', 'vision', 'agents', 'accuracy'];
-
-  const handleTabKeyDown = (
-    e: React.KeyboardEvent<HTMLButtonElement>,
-    currentTab: WorkspaceTab
-  ) => {
-    const idx = tabOrder.indexOf(currentTab);
-    let nextIdx = -1;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabOrder.length;
-    else if (e.key === 'ArrowLeft')
-      nextIdx = (idx - 1 + tabOrder.length) % tabOrder.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = tabOrder.length - 1;
-
-    if (nextIdx >= 0) {
-      e.preventDefault();
-      const nextTab = tabOrder[nextIdx]!;
-      setActiveTab(nextTab);
-      tabButtonRefs.current[nextTab]?.focus();
-    }
-  };
-
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#0b1120] text-slate-100">
-      {/* Screen-reader polite status announcer */}
       <div className="visually-hidden" aria-live="polite" aria-atomic="true">
         {statusMessage}
       </div>
 
-      {/* Top Mission Control Header */}
-      <header className="border-b border-slate-800 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto max-w-[1440px] px-4 py-3 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
-                <Satellite className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h1
-                  id="main-content"
-                  tabIndex={-1}
-                  className="text-lg font-bold tracking-tight text-slate-50"
-                >
-                  AegisISRO Command Center
-                </h1>
-                <p className="text-xs text-slate-400">
-                  Agentic AI Disaster Assessment &amp; Response &bull; ISRO DMSP
-                  Alignment
-                </p>
-              </div>
-            </div>
+      <CommandHeader
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        selectedPresetId={selectedPresetId}
+        onSelectPreset={handleSelectPreset}
+        liveEvents={liveEvents}
+        selectedLiveEventId={selectedLiveEventId}
+        onSelectLiveEvent={handleSelectLiveEvent}
+        gisContext={gisContext}
+        loadingContext={loadingContext}
+        runningAgent={runningAgent}
+        onRunFullPipeline={handleRunFullPipeline}
+        engineSummary={activeEngineSummary}
+      />
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Live System Status Pill */}
-              <div
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-                  activeEngineSummary.isGemini
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                }`}
-              >
-                {activeEngineSummary.isGemini ? (
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span className="max-w-[340px] truncate">
-                  {activeEngineSummary.label}
-                </span>
-              </div>
-
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs text-slate-300">
-                <Globe className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-                {gisContext.sources.length} Verified Sources
-              </span>
-
-              <button
-                type="button"
-                onClick={handleRunFullPipeline}
-                disabled={runningAgent !== null || loadingContext}
-                className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-cyan-400 disabled:opacity-50"
-              >
-                {runningAgent !== null ? (
-                  <RefreshCw
-                    className="h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Play className="h-4 w-4" aria-hidden="true" />
-                )}
-                {runningAgent !== null
-                  ? `Running (${runningAgent === 'all' ? 'Vision & Spatial' : runningAgent})...`
-                  : 'Run 5-Agent Pipeline'}
-              </button>
-            </div>
-          </div>
-
-          {/* Scenario Switcher Bar */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Active Theatre:
-              </span>
-              {SCENARIO_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset.id)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    selectedPresetId === preset.id
-                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/60'
-                      : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  {preset.shortLabel}
-                </button>
-              ))}
-
-              <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor="live-event-select"
-                  className="text-xs text-slate-400"
-                >
-                  Live NASA/USGS:
-                </label>
-                <select
-                  id="live-event-select"
-                  value={selectedLiveEventId}
-                  onChange={(e) => handleSelectLiveEvent(e.target.value)}
-                  className="max-w-[280px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
-                >
-                  <option value="">
-                    {liveEvents.length > 0
-                      ? `Select Active Global Event (${liveEvents.length})...`
-                      : 'Loading NASA EONET + USGS Feed...'}
-                  </option>
-                  {liveEvents.map((ev) => (
-                    <option key={ev.id} value={ev.id}>
-                      [{ev.sourceName === 'NASA EONET v3' ? 'NASA' : 'USGS'}]{' '}
-                      {ev.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              {loadingContext && (
-                <span className="inline-flex items-center gap-1 text-cyan-300">
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                  Syncing Live Telemetry...
-                </span>
-              )}
-              <span className="font-mono text-slate-300">
-                {gisContext.center.lat.toFixed(4)}&deg;N,{' '}
-                {gisContext.center.lon.toFixed(4)}&deg;E
-              </span>
-            </div>
-          </div>
-
-          {/* 4-Tab Primary Navigation */}
-          <nav aria-label="Workspace Views" className="mt-3">
-            <div
-              role="tablist"
-              aria-label="AegisISRO Modules"
-              className="flex flex-wrap gap-2"
-            >
-              {(
-                [
-                  ['map', 'Command Map & Satellite', Layers],
-                  ['vision', 'Edge UAV Video & Detections', Video],
-                  ['agents', 'Modular 5-Agent Studio', Activity],
-                  ['accuracy', 'Georeferencing Lab (<=10m) & ISRO', Ruler],
-                ] as const
-              ).map(([tabId, label, Icon]) => {
-                const selected = activeTab === tabId;
-                return (
-                  <button
-                    key={tabId}
-                    ref={(el) => {
-                      tabButtonRefs.current[tabId] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`tab-${tabId}`}
-                    tabIndex={selected ? 0 : -1}
-                    aria-selected={selected}
-                    aria-controls={`panel-${tabId}`}
-                    onClick={() => setActiveTab(tabId)}
-                    onKeyDown={(e) => handleTabKeyDown(e, tabId)}
-                    className={`inline-flex items-center gap-2 rounded-t-lg border-b-2 px-3.5 py-2 text-xs font-semibold transition ${
-                      selected
-                        ? 'border-cyan-400 bg-slate-900 text-cyan-300'
-                        : 'border-transparent text-slate-300 hover:bg-slate-900/50 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 space-y-5">
+      <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
         {actionToast && (
           <div
             role="status"
@@ -895,7 +638,6 @@ export default function AegisCommandCenter() {
           </div>
         )}
 
-        {/* Tab 1: Command Map & Multi-Temporal Satellite */}
         <section
           role="tabpanel"
           id="panel-map"
@@ -903,104 +645,13 @@ export default function AegisCommandCenter() {
           hidden={activeTab !== 'map'}
           className="space-y-5"
         >
-          {/* Live Telemetry Summary Cards */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="tactical-card rounded-xl border border-slate-700 bg-slate-900/90 p-3.5">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>GloFAS v4 River Discharge</span>
-                <Droplets className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-              </div>
-              {loadingContext ? (
-                <div className="mt-2 h-6 w-28 animate-pulse rounded bg-slate-800" />
-              ) : (
-                <div className="mt-1 text-lg font-bold font-mono text-slate-100">
-                  {gisContext.hydrology.currentDischargeM3s !== null
-                    ? `${gisContext.hydrology.currentDischargeM3s} m³/s`
-                    : 'Unavailable'}
-                  {gisContext.hydrology.dischargeRatio !== null && (
-                    <span className="ml-2 text-xs text-amber-300">
-                      ({gisContext.hydrology.dischargeRatio}x mean)
-                    </span>
-                  )}
-                </div>
-              )}
-              <div className="mt-1 text-[11px] text-slate-300">
-                {gisContext.hydrology.currentDischargeM3s === null
-                  ? 'Hydrology Feed Temporarily Unavailable'
-                  : gisContext.hydrology.source}
-              </div>
-            </div>
+          <TelemetrySummaryGrid
+            gisContext={gisContext}
+            loadingContext={loadingContext}
+          />
 
-            <div className="tactical-card rounded-xl border border-slate-700 bg-slate-900/90 p-3.5">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>7-Day Rainfall &amp; Wind</span>
-                <Radar className="h-4 w-4 text-sky-400" aria-hidden="true" />
-              </div>
-              {loadingContext ? (
-                <div className="mt-2 h-6 w-28 animate-pulse rounded bg-slate-800" />
-              ) : (
-                <div className="mt-1 text-lg font-bold font-mono text-slate-100">
-                  {gisContext.weather.sevenDayRainMm !== null
-                    ? `${gisContext.weather.sevenDayRainMm} mm`
-                    : 'N/A'}
-                  <span className="ml-2 text-xs text-slate-300">
-                    {gisContext.weather.windSpeedKmh !== null
-                      ? `${gisContext.weather.windSpeedKmh} km/h`
-                      : ''}
-                  </span>
-                </div>
-              )}
-              <div className="mt-1 text-[11px] text-slate-300">
-                {gisContext.weather.source}
-              </div>
-            </div>
-
-            <div className="tactical-card rounded-xl border border-slate-700 bg-slate-900/90 p-3.5">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>90m Copernicus DEM</span>
-                <Mountain
-                  className="h-4 w-4 text-emerald-400"
-                  aria-hidden="true"
-                />
-              </div>
-              {loadingContext ? (
-                <div className="mt-2 h-6 w-24 animate-pulse rounded bg-slate-800" />
-              ) : (
-                <div className="mt-1 text-lg font-bold font-mono text-slate-100">
-                  {gisContext.elevationM !== null
-                    ? `${gisContext.elevationM} m ASL`
-                    : 'N/A'}
-                </div>
-              )}
-              <div className="mt-1 text-[11px] text-slate-300">
-                {gisContext.elevationSource}
-              </div>
-            </div>
-
-            <div className="tactical-card rounded-xl border border-slate-700 bg-slate-900/90 p-3.5">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span>OSM Critical Facilities</span>
-                <Hospital
-                  className="h-4 w-4 text-emerald-400"
-                  aria-hidden="true"
-                />
-              </div>
-              {loadingContext ? (
-                <div className="mt-2 h-6 w-24 animate-pulse rounded bg-slate-800" />
-              ) : (
-                <div className="mt-1 text-lg font-bold font-mono text-slate-100">
-                  {gisContext.facilities.length} Mapped
-                </div>
-              )}
-              <div className="mt-1 truncate text-[11px] text-slate-300">
-                {gisContext.facilitiesSource}
-              </div>
-            </div>
-          </div>
-
-          {/* Interactive Map + Facility/Route Sidebar */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8 space-y-3">
+            <div className="space-y-3 lg:col-span-8">
               <DisasterMap
                 gisContext={gisContext}
                 detections={detections}
@@ -1021,148 +672,15 @@ export default function AegisCommandCenter() {
               )}
             </div>
 
-            <aside className="space-y-4 lg:col-span-4">
-              {/* Verified OSM Facilities List */}
-              <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-slate-100">
-                    Verified OSM Facilities (8 km)
-                  </h2>
-                  <span className="text-[11px] text-slate-400">
-                    Click to locate
-                  </span>
-                </div>
-                <ul className="max-h-64 space-y-2 overflow-y-auto pr-1 text-xs">
-                  {gisContext.facilities.map((fac) => (
-                    <li key={fac.id}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleFocusLocation(fac.lat, fac.lon, fac.name)
-                        }
-                        className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 text-left hover:border-cyan-500/50 hover:bg-slate-800/70"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-100">
-                            {fac.name}
-                          </div>
-                          <div className="mt-0.5 text-[11px] uppercase tracking-wide text-cyan-300">
-                            {fac.type.replace('_', ' ')} &bull;{' '}
-                            <span className="normal-case text-slate-400">
-                              {fac.source}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="shrink-0 font-mono text-emerald-300">
-                          {fac.distance_km} km
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                  {gisContext.facilities.length === 0 && (
-                    <li className="text-slate-400 py-3 text-center">
-                      No OSM facilities found in 8 km radius for this ocean or
-                      remote coordinate.
-                    </li>
-                  )}
-                </ul>
-              </div>
-
-              {/* Real OSRM Routes & ETAs */}
-              <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Compass
-                    className="h-4 w-4 text-emerald-400"
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-sm font-semibold text-slate-100">
-                    Emergency Access Routes
-                  </h2>
-                </div>
-                <ul className="space-y-2 text-xs">
-                  {routes.map((route, idx) => (
-                    <li
-                      key={idx}
-                      className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-100 truncate">
-                          {route.origin.name ?? 'Staging Hub'}
-                        </span>
-                        <span className="shrink-0 font-mono text-cyan-300">
-                          {route.distanceKm} km &bull; {route.etaMin}m
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span
-                          className={
-                            route.intersectsFlood
-                              ? 'text-amber-300'
-                              : 'text-emerald-300'
-                          }
-                        >
-                          {route.intersectsFlood
-                            ? 'Intersects Hazard Extent'
-                            : 'Clear Corridor'}
-                        </span>
-                        <span className="text-slate-400">{route.provider}</span>
-                      </div>
-                    </li>
-                  ))}
-                  {routes.length === 0 && (
-                    <li className="text-slate-400 text-center py-2">
-                      Awaiting facility routing...
-                    </li>
-                  )}
-                </ul>
-              </div>
-
-              {/* Priority Triage Quick Summary */}
-              {pipeline && (
-                <div className="rounded-xl border border-slate-700 bg-slate-900/90 p-4 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <Shield
-                      className="h-4 w-4 text-amber-400"
-                      aria-hidden="true"
-                    />
-                    <h2 className="text-sm font-semibold text-slate-100">
-                      Top Triage Priority Zones
-                    </h2>
-                  </div>
-                  <ul className="space-y-2 text-xs">
-                    {pipeline.triage.output.priority_zones.map((z) => (
-                      <li key={z.zone_id}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleFocusLocation(
-                              z.lat,
-                              z.lon,
-                              `${z.zone_id}: ${z.label}`
-                            )
-                          }
-                          className="w-full rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 text-left hover:border-amber-400/50"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-amber-200">
-                              {z.zone_id}: {z.label}
-                            </span>
-                            <span className="inline-flex items-center gap-1 font-mono text-cyan-300">
-                              <MapPin className="h-3 w-3" />
-                              {z.composite_score}/100
-                            </span>
-                          </div>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </aside>
+            <FacilityRouteSidebar
+              gisContext={gisContext}
+              routes={routes}
+              priorityZones={pipeline?.triage.output.priority_zones ?? []}
+              onFocusLocation={handleFocusLocation}
+            />
           </div>
         </section>
 
-        {/* Tab 2: Edge UAV Video & Object Detection */}
         <section
           role="tabpanel"
           id="panel-vision"
@@ -1181,7 +699,6 @@ export default function AegisCommandCenter() {
           />
         </section>
 
-        {/* Tab 3: Modular 5-Agent Studio */}
         <section
           role="tabpanel"
           id="panel-agents"
@@ -1199,7 +716,6 @@ export default function AegisCommandCenter() {
           />
         </section>
 
-        {/* Tab 4: Georeferencing Accuracy Lab (<= 10m) & ISRO DMSP */}
         <section
           role="tabpanel"
           id="panel-accuracy"

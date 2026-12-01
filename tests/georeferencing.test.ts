@@ -140,4 +140,32 @@ describe('3D Pinhole Georeferencing Engine', () => {
     expect(benchmark.meetsTarget10m).toBe(true);
     expect(benchmark.ce95_m).toBeLessThanOrEqual(10.0);
   });
+
+  it('proves Mean Positional Error (MPE) <= 10.0m across Wayanad landslide GCP benchmarks', () => {
+    const facilities = getVerifiedSnapshotFacilities(11.491, 76.1665) ?? [];
+    const gcps = buildGroundControlPoints(11.491, 76.1665, facilities);
+
+    const benchmark = evaluateGeoreferencingAccuracy(
+      gcps,
+      DEFAULT_CAMERA_INTRINSICS,
+      {
+        lat: 11.491,
+        lon: 76.1665,
+        altAGL: 95,
+        yawDeg: 35,
+        pitchDeg: -78,
+        rollDeg: -0.6,
+        timestampIso: '2024-08-01T06:30:00.000Z',
+      },
+      {
+        gnssNoiseM: 1.5,
+        gimbalDriftDeg: 0.5,
+        pixelJitterPx: 1.0,
+      }
+    );
+
+    expect(benchmark.gcpCount).toBeGreaterThanOrEqual(10);
+    expect(benchmark.mpe_m).toBeLessThanOrEqual(10.0);
+    expect(benchmark.meetsTarget10m).toBe(true);
+  });
 });

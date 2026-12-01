@@ -82,9 +82,14 @@ export default function DisasterMap({
     detections: true,
     facilities: true,
     floodExtent: true,
+    populationExposure: true,
     triageZones: true,
     routes: true,
   });
+  const initialCenterRef = useRef<[number, number]>([
+    gisContext.center.lat,
+    gisContext.center.lon,
+  ]);
 
   const layerUrls = useMemo(() => {
     const pre = gisContext.preDate;
@@ -123,7 +128,7 @@ export default function DisasterMap({
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [gisContext.center.lat, gisContext.center.lon],
+      center: initialCenterRef.current,
       zoom: 13,
       zoomControl: true,
     });
@@ -139,7 +144,6 @@ export default function DisasterMap({
       compareOverlayRef.current = null;
       overlayGroupRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Re-center when scenario center changes
@@ -222,6 +226,25 @@ export default function DisasterMap({
         </div>`
       );
       poly.addTo(group);
+    }
+
+    if (layersVisible.populationExposure) {
+      const popRing = L.circle([gisContext.center.lat, gisContext.center.lon], {
+        radius: 1600,
+        color: '#c084fc',
+        weight: 1.5,
+        dashArray: '4 6',
+        fillColor: '#a855f7',
+        fillOpacity: 0.08,
+      });
+      popRing.bindPopup(
+        `<div class="text-xs space-y-1 max-w-[240px]">
+          <div class="font-semibold text-purple-300">Population &amp; Settlement Exposure Perimeter</div>
+          <div>${escapeHtml(gisContext.populationDensityNote)}</div>
+          <div>Verified OSM Facilities in Sector: ${gisContext.facilities.length}</div>
+        </div>`
+      );
+      popRing.addTo(group);
     }
 
     if (layersVisible.routes) {
@@ -389,7 +412,7 @@ export default function DisasterMap({
               ['osm', 'OSM Streets'],
               ['gibs-pre', `NASA Pre (${gisContext.preDate})`],
               ['gibs-post', `NASA Post (${gisContext.postDate})`],
-              ['gibs-flood', 'NASA Flood 7-2-1'],
+              ['gibs-flood', 'NASA Flood/Moisture 7-2-1'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -433,6 +456,7 @@ export default function DisasterMap({
                 max={1}
                 step={0.05}
                 value={postOpacity}
+                aria-valuetext={`${Math.round(postOpacity * 100)} percent post-disaster imagery opacity`}
                 onChange={(e) => setPostOpacity(Number(e.target.value))}
                 className="w-28 accent-cyan-400"
               />
@@ -451,6 +475,7 @@ export default function DisasterMap({
             ['detections', `Detections (${detections.length})`],
             ['facilities', `OSM Facilities (${gisContext.facilities.length})`],
             ['floodExtent', 'SAR/DEM Flood Extent'],
+            ['populationExposure', 'Population Exposure'],
             ['triageZones', `Priority Zones (${priorityZones.length})`],
             ['routes', `OSRM Routes (${routes.length})`],
           ] as const
@@ -521,10 +546,17 @@ export default function DisasterMap({
               Modeled SAR/DEM Extent
             </span>
           </div>
-          <span className="inline-flex items-center gap-1 text-slate-400">
+          <span className="inline-flex items-center gap-1 text-slate-300">
             <Navigation className="h-3 w-3 text-cyan-400" aria-hidden="true" />
             NASA GIBS Zoom-Safe Upscaling Active (Native L9 → L18)
           </span>
+        </div>
+        <div className="visually-hidden">
+          Map contains {detections.length} georeferenced detections,{' '}
+          {gisContext.facilities.length} OpenStreetMap critical facilities,{' '}
+          {priorityZones.length} priority triage zones, and {routes.length}{' '}
+          access routes centered at {gisContext.center.lat.toFixed(4)} N,{' '}
+          {gisContext.center.lon.toFixed(4)} E.
         </div>
       </div>
     </div>

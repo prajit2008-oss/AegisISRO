@@ -229,6 +229,7 @@ export default function AgentStudioPanel({
                 max={max}
                 step={step}
                 value={inventory[key]}
+                aria-valuetext={`${inventory[key]} ${label}`}
                 onChange={(e) =>
                   onChangeInventory({
                     ...inventory,

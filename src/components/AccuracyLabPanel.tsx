@@ -155,6 +155,7 @@ export default function AccuracyLabPanel({
               max={150}
               step={5}
               value={altAGL}
+              aria-valuetext={`${altAGL} meters`}
               onChange={(e) => setAltAGL(Number(e.target.value))}
               className="mt-1 w-full accent-cyan-400"
             />
@@ -175,6 +176,7 @@ export default function AccuracyLabPanel({
               max={-30}
               step={1}
               value={pitchDeg}
+              aria-valuetext={`${pitchDeg} degrees`}
               onChange={(e) => setPitchDeg(Number(e.target.value))}
               className="mt-1 w-full accent-cyan-400"
             />
@@ -195,6 +197,7 @@ export default function AccuracyLabPanel({
               max={14}
               step={0.2}
               value={gnssNoiseM}
+              aria-valuetext={`plus or minus ${gnssNoiseM} meters`}
               onChange={(e) => setGnssNoiseM(Number(e.target.value))}
               className="mt-1 w-full accent-cyan-400"
             />
@@ -217,6 +220,7 @@ export default function AccuracyLabPanel({
               max={8}
               step={0.1}
               value={gimbalDriftDeg}
+              aria-valuetext={`plus or minus ${gimbalDriftDeg} degrees`}
               onChange={(e) => setGimbalDriftDeg(Number(e.target.value))}
               className="mt-1 w-full accent-cyan-400"
             />
