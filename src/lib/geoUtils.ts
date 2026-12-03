@@ -1,16 +1,20 @@
-import type { Coordinates, EmergencyHub, RouteLine } from '@/types/aegis';
+import type {
+  Coordinates,
+  EmergencyHub,
+  HazardType,
+  HubCategory,
+  RouteLine,
+} from '@/lib/types';
 
 const EARTH_RADIUS_KM = 6371.0088;
-const DEFAULT_ROAD_DETOUR_FACTOR = 1.35;
-const AVERAGE_DISASTER_SPEED_KMH = 30;
+const ROAD_DETOUR_FACTOR = 1.35;
+const AVERAGE_RESPONSE_SPEED_KMH = 30;
 
 function toRad(deg: number): number {
   return (deg * Math.PI) / 180;
 }
 
-/**
- * Computes great-circle Haversine distance in kilometers between two WGS-84 points.
- */
+/** Computes great-circle Haversine distance in km between two WGS-84 points. */
 export function computeHaversineKm(
   lat1: number,
   lon1: number,
@@ -26,24 +30,62 @@ export function computeHaversineKm(
   return Number((EARTH_RADIUS_KM * c).toFixed(2));
 }
 
-/**
- * Converts straight-line distance into estimated disaster-corridor road distance
- * (`1.35x` road winding factor) and travel ETA at 30 km/h operational speed.
- */
+/** Converts straight-line distance into 1.35x road distance and response ETA (min). */
 export function estimateRoadEtaMin(
   straightKm: number,
-  roadFactor = DEFAULT_ROAD_DETOUR_FACTOR,
-  speedKmh = AVERAGE_DISASTER_SPEED_KMH
+  roadFactor = ROAD_DETOUR_FACTOR,
+  speedKmh = AVERAGE_RESPONSE_SPEED_KMH
 ): { roadKm: number; etaMin: number } {
   const roadKm = Number(Math.max(0.2, straightKm * roadFactor).toFixed(2));
   const etaMin = Math.max(2, Math.round((roadKm / speedKmh) * 60));
   return { roadKm, etaMin };
 }
 
+/** Category priority weights tuned per detected disaster hazard. */
+function getCategoryWeightForHazard(
+  category: HubCategory,
+  hazard: HazardType
+): number {
+  if (hazard === 'Wildfire' || hazard === 'Urban Fire') {
+    if (category === 'fire_station') return 40;
+    if (category === 'hospital') return 26;
+    if (category === 'police') return 14;
+    return 10;
+  }
+  if (hazard === 'Landslide' || hazard === 'Earthquake') {
+    if (category === 'hospital') return 36;
+    if (category === 'fire_station') return 28;
+    if (category === 'shelter') return 20;
+    return 12;
+  }
+  // Flood / Cyclone / default
+  if (category === 'shelter') return 32;
+  if (category === 'hospital') return 30;
+  if (category === 'fire_station') return 26;
+  return 14;
+}
+
 /**
- * Builds a deterministic GeoJSON/Leaflet route polyline connecting an emergency hub
- * to the target incident location with consistent midpoint curvature and exact metrics.
+ * Ranks emergency hubs by combined hazard relevance and inverse road distance,
+ * keeping dispatch hubs strictly tailored to the active disaster type.
  */
+export function prioritizeHubsForHazard(
+  hubs: EmergencyHub[],
+  hazard: HazardType
+): EmergencyHub[] {
+  return [...hubs]
+    .map((hub) => {
+      const catWeight = getCategoryWeightForHazard(hub.category, hazard);
+      const distPenalty = Math.min(35, hub.distanceKm * 2.4);
+      const relevanceScore = Number(
+        Math.max(5, Math.min(100, catWeight + 60 - distPenalty)).toFixed(1)
+      );
+      return { ...hub, relevanceScore };
+    })
+    .sort((a, b) => b.relevanceScore - a.relevanceScore);
+}
+
+/** Builds a clean 3-point Leaflet route corridor polyline with synchronized distance/ETA. */
 export function buildRouteLine(
   hub: EmergencyHub,
   incident: Coordinates
@@ -78,7 +120,6 @@ export function buildRouteLine(
   };
 }
 
-/** Validates finite WGS-84 coordinates within [-90, 90] and [-180, 180]. */
 export function isValidWgs84(lat: number, lon: number): boolean {
   return (
     Number.isFinite(lat) &&

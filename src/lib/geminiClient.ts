@@ -3,7 +3,7 @@ import type { z } from 'zod';
 
 export const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'] as const;
 
-const PER_CALL_TIMEOUT_MS = 5_000;
+const PER_CALL_TIMEOUT_MS = 4_800;
 const TOTAL_BUDGET_MS = 7_500;
 
 export function getGeminiApiKeys(): string[] {
@@ -27,7 +27,7 @@ function stripMarkdownFences(raw: string): string {
   return trimmed;
 }
 
-export interface GeminiPartInlineImage {
+export interface GeminiInlineImage {
   mimeType: string;
   base64Data: string;
 }
@@ -35,11 +35,11 @@ export interface GeminiPartInlineImage {
 export interface RunGeminiOptions<T> {
   systemInstruction: string;
   promptText: string;
-  images?: GeminiPartInlineImage[];
+  images?: GeminiInlineImage[];
   responseSchema: Schema;
   zodSchema: z.ZodType<T>;
   fallback: () => T;
-  // Optional dependency injection for clean unit testing
+  timeoutMs?: number;
   overrideKeys?: string[];
   overrideGenerate?: (params: {
     apiKey: string;
@@ -51,7 +51,7 @@ export interface RunGeminiOptions<T> {
   }) => Promise<string>;
 }
 
-export interface GeminiCallOutcome<T> {
+export interface GeminiOutcome<T> {
   data: T;
   engineUsed: string;
   fallbackReason?: string;
@@ -66,6 +66,7 @@ async function sdkGenerate(params: {
   signal: AbortSignal;
 }): Promise<string> {
   const ai = new GoogleGenAI({ vertexai: false, apiKey: params.apiKey });
+  // Note: Per Gemini 3.5 Flash-Lite & 3.6 Flash official spec, omit deprecated sampling params (temperature/top_p/top_k)
   const response = await ai.models.generateContent({
     model: params.model,
     contents: params.contents as Parameters<
@@ -82,23 +83,24 @@ async function sdkGenerate(params: {
 }
 
 /**
- * Shared Vercel-safe Gemini execution helper (`gemini-3.5-flash-lite` primary ->
- * `gemini-3.6-flash` fallback) with strict Zod output parsing and local fallback.
+ * Runs structured JSON inference with Gemini 3.5 Flash-Lite primary -> Gemini 3.6 Flash
+ * fallback, multi-key rotation, bounded Vercel timeout, and Zod schema verification.
  */
 export async function runGeminiStructured<T>(
   options: RunGeminiOptions<T>
-): Promise<GeminiCallOutcome<T>> {
+): Promise<GeminiOutcome<T>> {
   const keys = options.overrideKeys ?? getGeminiApiKeys();
   if (keys.length === 0) {
     return {
       data: options.fallback(),
-      engineUsed: 'Deterministic Spatial Fallback',
-      fallbackReason: 'GEMINI_API_KEY not configured',
+      engineUsed: 'Deterministic Spatial Engine',
+      fallbackReason: 'GEMINI_API_KEY not set on server',
     };
   }
 
   const startedAt = Date.now();
   const generateFn = options.overrideGenerate ?? sdkGenerate;
+  const perCallLimit = options.timeoutMs ?? PER_CALL_TIMEOUT_MS;
 
   const contents: unknown =
     options.images && options.images.length > 0
@@ -113,16 +115,16 @@ export async function runGeminiStructured<T>(
         ]
       : options.promptText;
 
-  let lastReason = 'All Gemini attempts failed';
+  let lastReason = 'All Gemini endpoints unavailable';
 
   for (const model of GEMINI_MODELS) {
-    for (let k = 0; k < keys.length; k++) {
+    for (let i = 0; i < keys.length; i++) {
       const elapsed = Date.now() - startedAt;
       if (elapsed >= TOTAL_BUDGET_MS) {
         return {
           data: options.fallback(),
-          engineUsed: 'Deterministic Spatial Fallback',
-          fallbackReason: `Vercel budget reached (${lastReason})`,
+          engineUsed: 'Deterministic Spatial Engine',
+          fallbackReason: `Vercel latency budget reached (${lastReason})`,
         };
       }
 
@@ -130,12 +132,12 @@ export async function runGeminiStructured<T>(
       const budgetLeft = Math.max(1200, TOTAL_BUDGET_MS - elapsed);
       const timer = setTimeout(
         () => controller.abort(),
-        Math.min(PER_CALL_TIMEOUT_MS, budgetLeft)
+        Math.min(perCallLimit, budgetLeft)
       );
 
       try {
-        const rawText = await generateFn({
-          apiKey: keys[k]!,
+        const raw = await generateFn({
+          apiKey: keys[i]!,
           model,
           systemInstruction: options.systemInstruction,
           contents,
@@ -144,7 +146,7 @@ export async function runGeminiStructured<T>(
         });
         clearTimeout(timer);
 
-        const parsed: unknown = JSON.parse(stripMarkdownFences(rawText));
+        const parsed: unknown = JSON.parse(stripMarkdownFences(raw));
         const validated = options.zodSchema.safeParse(parsed);
         if (validated.success) {
           return {
@@ -152,7 +154,7 @@ export async function runGeminiStructured<T>(
             engineUsed: `Gemini (${model})`,
           };
         }
-        lastReason = `Schema mismatch on ${model}`;
+        lastReason = `Zod validation failed on ${model}`;
       } catch (err) {
         clearTimeout(timer);
         lastReason = err instanceof Error ? err.message : String(err);
@@ -162,7 +164,7 @@ export async function runGeminiStructured<T>(
 
   return {
     data: options.fallback(),
-    engineUsed: 'Deterministic Spatial Fallback',
+    engineUsed: 'Deterministic Spatial Engine',
     fallbackReason: lastReason,
   };
 }

@@ -3,9 +3,9 @@ import 'leaflet/dist/leaflet.css';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AegisResponse | District Emergency Operations & Disaster Assessment',
+  title: 'AegisISRO v2 | Multi-Agent Disaster Intelligence & Rescue Dispatch',
   description:
-    'Verified visual disaster assessment, live geospatial emergency hubs map, and resource-aware rescue dispatch planning.',
+    'Multimodal 2D bounding-box video intelligence, live 5-agent NDJSON orchestration, geospatial hub routing, and ISRO DMSP satellite tasking.',
 };
 
 export default function RootLayout({

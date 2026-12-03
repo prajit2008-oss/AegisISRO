@@ -1,220 +1,584 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
-import DispatchPlanTab from '@/components/DispatchPlanTab';
-import HeaderBar, { type ActiveTabId } from '@/components/HeaderBar';
-import SituationMapTab from '@/components/SituationMapTab';
-import VisualIntelTab from '@/components/VisualIntelTab';
-import { downloadExecutivePdf } from '@/lib/pdfExport';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, Map as MapIcon, Satellite, Truck } from 'lucide-react';
+import { IsroAuditPanel } from '@/components/IsroAuditPanel';
+import { LiveAgentTrace } from '@/components/LiveAgentTrace';
+import { RescueDispatchPanel } from '@/components/RescueDispatchPanel';
+import { SituationMapPanel } from '@/components/SituationMapPanel';
+import { TopCommandBar } from '@/components/TopCommandBar';
+import { VisualIntelPanel } from '@/components/VisualIntelPanel';
+import { downloadAegisPdf } from '@/lib/pdfGenerator';
 import {
   DEFAULT_INVENTORY,
-  getBaselineHubsForCoords,
   ZONE_PRESETS,
+  getBaselineHubsForCoords,
 } from '@/lib/presets';
 import type {
+  AgentStreamEvent,
+  AgentTraceItem,
+  AuditAgentOutput,
   Coordinates,
-  DispatchPlan,
+  DispatchAgentOutput,
+  ExtractedKeyframe,
+  GeospatialAgentOutput,
+  HazardType,
+  IsroAgentOutput,
+  PipelineBundle,
   ResourceInventory,
+  ResourceKey,
   TelemetryResponse,
-  VisualAssessment,
+  VisionAgentOutput,
   ZonePresetId,
-} from '@/types/aegis';
+} from '@/lib/types';
+import { processMediaFile } from '@/lib/videoProcessor';
 
-function createInitialTelemetry(): TelemetryResponse {
+type TabId = 'map' | 'vision' | 'dispatch' | 'isro';
+
+const INITIAL_TRACE: AgentTraceItem[] = [
+  {
+    agentId: 'vision',
+    title: 'Vision Analyst',
+    status: 'idle',
+    latencyMs: 0,
+    engineUsed: '',
+    handoffSummary: 'Extracts 2D boxes & hazard',
+  },
+  {
+    agentId: 'geospatial',
+    title: 'Geo & Telemetry',
+    status: 'idle',
+    latencyMs: 0,
+    engineUsed: '',
+    handoffSummary: 'Ranks hubs & live weather',
+  },
+  {
+    agentId: 'dispatch',
+    title: 'Rescue Dispatch',
+    status: 'idle',
+    latencyMs: 0,
+    engineUsed: '',
+    handoffSummary: 'Matches units & shortages',
+  },
+  {
+    agentId: 'isro',
+    title: 'ISRO Tasking',
+    status: 'idle',
+    latencyMs: 0,
+    engineUsed: '',
+    handoffSummary: 'Selects SAR vs optical mode',
+  },
+  {
+    agentId: 'audit',
+    title: 'Grounding Audit',
+    status: 'idle',
+    latencyMs: 0,
+    engineUsed: '',
+    handoffSummary: 'Verifies math & consistency',
+  },
+];
+
+function buildInitialTelemetry(): TelemetryResponse {
   const first = ZONE_PRESETS[0]!;
-  const baseline = getBaselineHubsForCoords(first.center);
+  const baseline = getBaselineHubsForCoords(first.center, first.defaultHazard);
+  const hubs = baseline?.hubs ?? [];
+  const routes = baseline?.routes ?? [];
   return {
     zoneName: first.name,
     center: first.center,
     weather: {
-      temperatureC: 29.0,
-      precipitationMm: 0.0,
-      windSpeedKmh: 12.0,
-      condition: 'Syncing Live Weather...',
-      source: 'Open-Meteo Live',
+      temperatureC: 29.4,
+      precipitationMm: 14.2,
+      windSpeedKmh: 26.0,
+      cloudCoverPct: 82,
+      condition: 'Heavy Rain Showers (Regional Baseline)',
+      source: 'Regional Baseline',
       updatedAt: new Date().toISOString(),
     },
-    hubs: baseline?.hubs ?? [],
+    hubs,
     hubsSource: 'Verified Baseline Directory',
-    routes: baseline?.routes ?? [],
+    routes,
   };
 }
 
-/**
- * Primary single-page District Emergency Operations Center workspace uniting
- * Situation Map, Visual Intel, Dispatch Plan, and Executive PDF reporting.
- */
-export default function AegisResponseWorkspace() {
-  const [activeTab, setActiveTab] = useState<ActiveTabId>('map');
-  const [selectedPreset, setSelectedPreset] =
+export default function AegisCommandWorkspace() {
+  const [selectedPresetId, setSelectedPresetId] =
     useState<ZonePresetId>('chennai-flood');
-  const [telemetry, setTelemetry] = useState<TelemetryResponse>(
-    createInitialTelemetry
+  const [center, setCenter] = useState<Coordinates>(ZONE_PRESETS[0]!.center);
+  const [zoneName, setZoneName] = useState<string>(ZONE_PRESETS[0]!.name);
+  const [defaultHazard, setDefaultHazard] = useState<Exclude<HazardType, 'None'>>(
+    ZONE_PRESETS[0]!.defaultHazard
   );
-  const [loadingTelemetry, setLoadingTelemetry] = useState<boolean>(false);
-  const [assessment, setAssessment] = useState<VisualAssessment | null>(null);
+
+  const [telemetry, setTelemetry] = useState<TelemetryResponse>(
+    buildInitialTelemetry
+  );
+  const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<TabId>('map');
+  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
+    map: null,
+    vision: null,
+    dispatch: null,
+    isro: null,
+  });
+
+  // Uploaded media state
+  const [mediaKind, setMediaKind] = useState<'image' | 'video' | 'none'>('none');
+  const [mediaFileName, setMediaFileName] = useState<string | null>(null);
+  const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
+  const [frames, setFrames] = useState<ExtractedKeyframe[]>([]);
+  const [totalBytes, setTotalBytes] = useState(0);
+  const [avgMotionScore, setAvgMotionScore] = useState(0);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [isProcessingMedia, setIsProcessingMedia] = useState(false);
+
+  // Inventory
   const [inventory, setInventory] =
     useState<ResourceInventory>(DEFAULT_INVENTORY);
-  const [dispatchPlan, setDispatchPlan] = useState<DispatchPlan | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
+  // 5-Agent streaming state
+  const [agentSteps, setAgentSteps] =
+    useState<AgentTraceItem[]>(INITIAL_TRACE);
+  const [vision, setVision] = useState<VisionAgentOutput | null>(null);
+  const [geospatial, setGeospatial] = useState<GeospatialAgentOutput | null>(
+    null
+  );
+  const [dispatch, setDispatch] = useState<DispatchAgentOutput | null>(null);
+  const [isro, setIsro] = useState<IsroAgentOutput | null>(null);
+  const [audit, setAudit] = useState<AuditAgentOutput | null>(null);
+  const [totalLatencyMs, setTotalLatencyMs] = useState<number | null>(null);
+  const [completedAt, setCompletedAt] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
+  const activeHazard: HazardType = vision?.isDisaster
+    ? vision.hazardType
+    : defaultHazard;
+
+  const pipelineBundle: PipelineBundle | null = useMemo(() => {
+    if (!vision || !geospatial || !dispatch || !isro || !audit) return null;
+    return {
+      vision,
+      geospatial,
+      dispatch,
+      isro,
+      audit,
+      totalLatencyMs: totalLatencyMs ?? 0,
+      completedAt: completedAt ?? new Date().toISOString(),
+    };
+  }, [vision, geospatial, dispatch, isro, audit, totalLatencyMs, completedAt]);
+
+  // Clean up object URL on unmount or swap
   useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(id);
-  }, [toast]);
+    return () => {
+      if (mediaPreviewUrl) {
+        URL.revokeObjectURL(mediaPreviewUrl);
+      }
+    };
+  }, [mediaPreviewUrl]);
 
-  const loadTelemetry = useCallback(async (coords: Coordinates, zoneName: string) => {
-    setLoadingTelemetry(true);
-    try {
-      const qs = new URLSearchParams({
-        lat: String(coords.lat),
-        lon: String(coords.lon),
-        zone: zoneName,
-      });
-      const res = await fetch(`/api/telemetry?${qs.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as TelemetryResponse;
-      setTelemetry(data);
-    } catch {
-      // Keep consistent mathematical baseline if offline
-      const baseline = getBaselineHubsForCoords(coords);
-      setTelemetry((prev) => ({
-        ...prev,
-        zoneName,
-        center: coords,
-        hubs: baseline?.hubs ?? [],
-        routes: baseline?.routes ?? [],
-      }));
-    } finally {
-      setLoadingTelemetry(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const first = ZONE_PRESETS[0]!;
-    void loadTelemetry(first.center, first.name);
-  }, [loadTelemetry]);
-
-  const handleSelectPreset = (id: ZonePresetId) => {
-    setSelectedPreset(id);
-    setDispatchPlan(null);
-    const preset = ZONE_PRESETS.find((p) => p.id === id) ?? ZONE_PRESETS[0]!;
-    void loadTelemetry(preset.center, preset.name);
-  };
-
-  const handleRelocateIncident = useCallback(
-    (coords: Coordinates) => {
-      setSelectedPreset('custom-pin');
-      setDispatchPlan(null);
-      const customName = `Custom Incident (${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)})`;
-      void loadTelemetry(coords, customName);
-      showToast(`Relocated incident pin to ${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}.`);
+  // Fetch live Open-Meteo + OSM telemetry cleanly whenever location/hazard changes
+  const refreshTelemetry = useCallback(
+    async (coords: Coordinates, zName: string, hazard: HazardType) => {
+      setIsLoadingTelemetry(true);
+      try {
+        const params = new URLSearchParams({
+          lat: String(coords.lat),
+          lon: String(coords.lon),
+          zone: zName,
+          hazard,
+        });
+        const res = await fetch(`/api/telemetry?${params.toString()}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = (await res.json()) as TelemetryResponse;
+          setTelemetry(data);
+        }
+      } catch {
+        // Keep synchronous baseline telemetry if offline
+      } finally {
+        setIsLoadingTelemetry(false);
+      }
     },
-    [loadTelemetry, showToast]
+    []
   );
 
-  const handleExportPdf = () => {
-    const fileName = downloadExecutivePdf({
-      telemetry,
-      assessment,
-      inventory,
-      dispatchPlan,
-    });
-    showToast(`Downloaded Executive PDF Report: ${fileName}`);
+  useEffect(() => {
+    void refreshTelemetry(center, zoneName, activeHazard);
+  }, [center, zoneName, activeHazard, refreshTelemetry]);
+
+  const handleSelectPreset = (id: ZonePresetId) => {
+    const preset = ZONE_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    setSelectedPresetId(id);
+    setCenter(preset.center);
+    setZoneName(preset.name);
+    setDefaultHazard(preset.defaultHazard);
+    setPipelineError(null);
   };
 
-  const statusNote = assessment
-    ? `Visual Intel Ready (${assessment.hazardType})`
-    : `${telemetry.hubs.length} Hubs & Weather Synced`;
+  const handleRelocatePin = (coords: Coordinates) => {
+    setSelectedPresetId('custom-pin');
+    setCenter(coords);
+    setZoneName(
+      `Custom Pin (${coords.lat.toFixed(3)}°N, ${coords.lon.toFixed(3)}°E)`
+    );
+  };
+
+  const handleFileSelected = async (file: File) => {
+    setMediaError(null);
+    setIsProcessingMedia(true);
+    try {
+      const result = await processMediaFile(file);
+      if (mediaPreviewUrl) {
+        URL.revokeObjectURL(mediaPreviewUrl);
+      }
+      setMediaKind(result.kind);
+      setMediaFileName(file.name);
+      setMediaPreviewUrl(
+        result.kind === 'video' ? URL.createObjectURL(file) : null
+      );
+      setFrames(result.frames);
+      setTotalBytes(result.totalBytes);
+      setAvgMotionScore(result.avgMotionScore);
+      setActiveTab('vision');
+    } catch (err) {
+      setMediaError(
+        err instanceof Error ? err.message : 'Unable to process media file.'
+      );
+    } finally {
+      setIsProcessingMedia(false);
+    }
+  };
+
+  const handleClearMedia = () => {
+    if (mediaPreviewUrl) {
+      URL.revokeObjectURL(mediaPreviewUrl);
+    }
+    setMediaKind('none');
+    setMediaFileName(null);
+    setMediaPreviewUrl(null);
+    setFrames([]);
+    setTotalBytes(0);
+    setAvgMotionScore(0);
+    setMediaError(null);
+  };
+
+  const handleUpdateInventory = (key: ResourceKey, nextValue: number) => {
+    setInventory((prev) => ({ ...prev, [key]: nextValue }));
+  };
+
+  const handleRunPipeline = async () => {
+    setIsStreaming(true);
+    setPipelineError(null);
+    setTotalLatencyMs(null);
+    setAgentSteps(INITIAL_TRACE.map((s) => ({ ...s, status: 'idle', latencyMs: 0 })));
+    setVision(null);
+    setGeospatial(null);
+    setDispatch(null);
+    setIsro(null);
+    setAudit(null);
+
+    try {
+      const response = await fetch('/api/orchestrate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          zoneName,
+          lat: center.lat,
+          lon: center.lon,
+          defaultHazard,
+          mediaKind,
+          avgMotionScore,
+          frames: frames.map((f) => ({
+            index: f.index,
+            timestampSec: f.timestampSec,
+            mimeType: f.mimeType,
+            dataUrl: f.dataUrl,
+          })),
+          inventory,
+          cachedTelemetry: telemetry,
+        }),
+      });
+
+      if (!response.ok || !response.body) {
+        const text = await response.text().catch(() => '');
+        throw new Error(
+          text || `Pipeline request failed with HTTP ${response.status}`
+        );
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const applyEvent = (evt: AgentStreamEvent) => {
+        if (evt.type === 'agent_start') {
+          setAgentSteps((prev) =>
+            prev.map((step) =>
+              step.agentId === evt.agentId
+                ? { ...step, status: 'running', handoffSummary: 'Executing...' }
+                : step
+            )
+          );
+          return;
+        }
+        if (evt.type === 'agent_complete') {
+          setAgentSteps((prev) =>
+            prev.map((step) =>
+              step.agentId === evt.agentId
+                ? {
+                    ...step,
+                    status: 'completed',
+                    latencyMs: evt.latencyMs,
+                    engineUsed: evt.engineUsed,
+                    handoffSummary: evt.handoffSummary,
+                  }
+                : step
+            )
+          );
+          if (evt.agentId === 'vision') {
+            setVision(evt.payload as VisionAgentOutput);
+          } else if (evt.agentId === 'geospatial') {
+            setGeospatial(evt.payload as GeospatialAgentOutput);
+          } else if (evt.agentId === 'dispatch') {
+            setDispatch(evt.payload as DispatchAgentOutput);
+          } else if (evt.agentId === 'isro') {
+            setIsro(evt.payload as IsroAgentOutput);
+          } else if (evt.agentId === 'audit') {
+            setAudit(evt.payload as AuditAgentOutput);
+          }
+          return;
+        }
+        if (evt.type === 'pipeline_complete') {
+          setTotalLatencyMs(evt.totalLatencyMs);
+          setCompletedAt(new Date().toISOString());
+          return;
+        }
+        if (evt.type === 'pipeline_error') {
+          setPipelineError(evt.message);
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const raw of lines) {
+          const trimmed = raw.trim();
+          if (!trimmed) continue;
+          try {
+            applyEvent(JSON.parse(trimmed) as AgentStreamEvent);
+          } catch {
+            // Ignore malformed line
+          }
+        }
+      }
+
+      if (buffer.trim()) {
+        try {
+          applyEvent(JSON.parse(buffer.trim()) as AgentStreamEvent);
+        } catch {
+          // Ignore trailing incomplete line
+        }
+      }
+    } catch (err) {
+      setPipelineError(
+        err instanceof Error ? err.message : '5-Agent execution error.'
+      );
+      setAgentSteps((prev) =>
+        prev.map((step) =>
+          step.status === 'running' ? { ...step, status: 'error' } : step
+        )
+      );
+    } finally {
+      setIsStreaming(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      await downloadAegisPdf({
+        zoneName,
+        center,
+        telemetry,
+        frames,
+        pipeline: pipelineBundle,
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const tabs: { id: TabId; label: string; badge?: string }[] = [
+    { id: 'map', label: 'Situation Map', badge: `${telemetry.hubs.length} hubs` },
+    {
+      id: 'vision',
+      label: 'Visual Intel',
+      badge: vision
+        ? `${vision.detections.length} boxes`
+        : frames.length > 0
+          ? `${frames.length} frames`
+          : undefined,
+    },
+    {
+      id: 'dispatch',
+      label: 'Rescue Dispatch',
+      badge: dispatch ? `${dispatch.orders.length} orders` : undefined,
+    },
+    {
+      id: 'isro',
+      label: 'ISRO & Audit',
+      badge: audit ? audit.auditorVerdict : undefined,
+    },
+  ];
+
+  const selectTab = (id: TabId, focus = false) => {
+    setActiveTab(id);
+    const el = tabRefs.current[id];
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (focus) el.focus();
+    }
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      selectTab(tabs[(idx + 1) % tabs.length]!.id, true);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      selectTab(tabs[(idx - 1 + tabs.length) % tabs.length]!.id, true);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      selectTab(tabs[0]!.id, true);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      selectTab(tabs[tabs.length - 1]!.id, true);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900">
-      <HeaderBar
-        activeTab={activeTab}
-        onChangeTab={setActiveTab}
-        selectedPreset={selectedPreset}
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <TopCommandBar
+        presets={ZONE_PRESETS}
+        selectedPresetId={selectedPresetId}
+        center={center}
+        isStreaming={isStreaming}
+        isExportingPdf={isExportingPdf}
+        audit={audit}
+        hasPipelineResult={pipelineBundle !== null}
         onSelectPreset={handleSelectPreset}
-        coordinates={telemetry.center}
-        loadingTelemetry={loadingTelemetry}
-        statusNote={statusNote}
+        onRunPipeline={handleRunPipeline}
         onExportPdf={handleExportPdf}
       />
 
-      <main className="mx-auto max-w-[1380px] space-y-5 px-4 py-5 sm:px-6">
-        {toast && (
+      <main className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:px-6">
+        <LiveAgentTrace steps={agentSteps} totalLatencyMs={totalLatencyMs} />
+
+        {pipelineError && (
           <div
-            role="status"
-            className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800"
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
           >
-            <span className="inline-flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-              {toast}
-            </span>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-emerald-100"
-            >
-              Dismiss
-            </button>
+            Pipeline Error: {pipelineError}
           </div>
         )}
 
-        <section
-          role="tabpanel"
-          id="panel-map"
-          aria-labelledby="tab-map"
-          hidden={activeTab !== 'map'}
-        >
-          <SituationMapTab
-            telemetry={telemetry}
-            isVisible={activeTab === 'map'}
-            onRelocateIncident={handleRelocateIncident}
-          />
-        </section>
+        {/* Single-row accessible Tablist */}
+        <div className="border-b border-slate-200 bg-white px-2 pt-1 rounded-t-xl border-x border-t">
+          <div
+            role="tablist"
+            aria-label="Command workspace panels"
+            className="aegis-tablist gap-1"
+          >
+            {tabs.map((tab, idx) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[tab.id] = el;
+                  }}
+                  id={`tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => selectTab(tab.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  className={`aegis-tab inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition ${
+                    selected
+                      ? 'text-sky-700'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.id === 'map' && <MapIcon className="h-4 w-4" />}
+                  {tab.id === 'vision' && <Eye className="h-4 w-4" />}
+                  {tab.id === 'dispatch' && <Truck className="h-4 w-4" />}
+                  {tab.id === 'isro' && <Satellite className="h-4 w-4" />}
+                  <span>{tab.label}</span>
+                  {tab.badge && (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-        <section
+        {/* Active Panel */}
+        <div
           role="tabpanel"
-          id="panel-visual"
-          aria-labelledby="tab-visual"
-          hidden={activeTab !== 'visual'}
+          aria-labelledby={`tab-${activeTab}`}
+          className="pt-1"
         >
-          <VisualIntelTab
-            telemetry={telemetry}
-            assessment={assessment}
-            onAssessmentComplete={(res) => {
-              setAssessment(res);
-              setDispatchPlan(null);
-            }}
-            onFeedback={showToast}
-          />
-        </section>
-
-        <section
-          role="tabpanel"
-          id="panel-dispatch"
-          aria-labelledby="tab-dispatch"
-          hidden={activeTab !== 'dispatch'}
-        >
-          <DispatchPlanTab
-            telemetry={telemetry}
-            assessment={assessment}
-            inventory={inventory}
-            onChangeInventory={(next) => {
-              setInventory(next);
-              setDispatchPlan(null);
-            }}
-            plan={dispatchPlan}
-            onPlanGenerated={setDispatchPlan}
-            onFeedback={showToast}
-          />
-        </section>
+          {activeTab === 'map' && (
+            <SituationMapPanel
+              center={center}
+              hazard={activeHazard}
+              telemetry={telemetry}
+              geospatial={geospatial}
+              isLoadingTelemetry={isLoadingTelemetry}
+              onRelocatePin={handleRelocatePin}
+            />
+          )}
+          {activeTab === 'vision' && (
+            <VisualIntelPanel
+              mediaKind={mediaKind}
+              mediaFileName={mediaFileName}
+              mediaPreviewUrl={mediaPreviewUrl}
+              frames={frames}
+              totalBytes={totalBytes}
+              avgMotionScore={avgMotionScore}
+              mediaError={mediaError}
+              isProcessingMedia={isProcessingMedia}
+              vision={vision}
+              onFileSelected={handleFileSelected}
+              onClearMedia={handleClearMedia}
+            />
+          )}
+          {activeTab === 'dispatch' && (
+            <RescueDispatchPanel
+              hazard={activeHazard}
+              inventory={inventory}
+              dispatch={dispatch}
+              vision={vision}
+              onUpdateInventory={handleUpdateInventory}
+            />
+          )}
+          {activeTab === 'isro' && (
+            <IsroAuditPanel isro={isro} audit={audit} />
+          )}
+        </div>
       </main>
     </div>
   );
