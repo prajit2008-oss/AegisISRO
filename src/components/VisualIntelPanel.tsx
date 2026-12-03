@@ -9,6 +9,7 @@ import {
   EyeOff,
   Film,
   Image as ImageIcon,
+  Info,
   Layers,
   Trash2,
   Upload,
@@ -44,6 +45,7 @@ export function VisualIntelPanel({
   onClearMedia,
 }: VisualIntelPanelProps) {
   const [selectedFrameIdx, setSelectedFrameIdx] = useState(0);
+  const [highlightedBoxId, setHighlightedBoxId] = useState<string | null>(null);
   const [showBoxes, setShowBoxes] = useState(true);
   const [viewMode, setViewMode] = useState<'canvas' | 'video'>('canvas');
   const [isDragging, setIsDragging] = useState(false);
@@ -61,6 +63,7 @@ export function VisualIntelPanel({
 
   useEffect(() => {
     setSelectedFrameIdx(0);
+    setHighlightedBoxId(null);
     setViewMode('canvas');
   }, [frames]);
 
@@ -82,7 +85,7 @@ export function VisualIntelPanel({
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
       if (showBoxes && frameDetections.length > 0) {
-        drawBoxesOnContext(ctx, w, h, frameDetections);
+        drawBoxesOnContext(ctx, w, h, frameDetections, highlightedBoxId);
       }
     };
     img.src = activeFrame.dataUrl;
@@ -90,7 +93,7 @@ export function VisualIntelPanel({
     return () => {
       cancelled = true;
     };
-  }, [activeFrame, frameDetections, showBoxes, viewMode]);
+  }, [activeFrame, frameDetections, highlightedBoxId, showBoxes, viewMode]);
 
   const handleFiles = (files: FileList | null) => {
     const file = files?.[0];
@@ -134,7 +137,9 @@ export function VisualIntelPanel({
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  {mediaFileName ? mediaFileName : 'Upload Drone / Ground Photo or Video'}
+                  {mediaFileName
+                    ? mediaFileName
+                    : 'Upload Drone / Ground Photo or Video'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {frames.length > 0
@@ -247,7 +252,7 @@ export function VisualIntelPanel({
               <div className="p-8 text-center text-slate-300">
                 <Layers className="mx-auto h-8 w-8 text-slate-400" />
                 <p className="mt-2 text-xs font-medium">
-                  No media loaded yet. Drop an MP4/JPG clip or run baseline zone analysis.
+                  No media loaded yet. Drop an MP4/JPG clip to enable AI object detection.
                 </p>
               </div>
             ) : viewMode === 'video' && mediaPreviewUrl ? (
@@ -266,6 +271,24 @@ export function VisualIntelPanel({
             )}
           </div>
 
+          {/* Box Color Legend */}
+          {frames.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-1.5 text-[10px] font-medium text-slate-600">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-600" /> Person
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs bg-amber-600" /> Vehicle
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs bg-sky-600" /> Active Hazard
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs bg-indigo-600" /> Structure
+              </span>
+            </div>
+          )}
+
           {/* 8-Keyframe Filmstrip */}
           {frames.length > 0 && (
             <div className="border-t border-slate-200 bg-slate-50 p-3">
@@ -281,6 +304,7 @@ export function VisualIntelPanel({
                       type="button"
                       onClick={() => {
                         setSelectedFrameIdx(i);
+                        setHighlightedBoxId(null);
                         setViewMode('canvas');
                       }}
                       className={`group overflow-hidden rounded-lg border text-left transition ${
@@ -332,7 +356,9 @@ export function VisualIntelPanel({
             <ImageIcon className="mx-auto h-8 w-8 text-slate-300" />
             <p className="mt-2 text-xs text-slate-500">
               Upload a photo/video and click{' '}
-              <span className="font-semibold text-sky-700">Run 5-Agent Pipeline</span>{' '}
+              <span className="font-semibold text-sky-700">
+                Run 5-Agent Pipeline
+              </span>{' '}
               to receive Gemini 2D bounding boxes and strict hazard classification.
             </p>
           </div>
@@ -351,6 +377,18 @@ export function VisualIntelPanel({
           </div>
         ) : (
           <div className="mt-4 space-y-4">
+            {vision.isTelemetryOnly && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div>
+                  <div className="font-bold">Telemetry-Only Mode (No Imagery)</div>
+                  <p className="mt-0.5 text-[11px] text-amber-800">
+                    Visual confidence is 0% because no field photo or drone video was attached. Severity reflects live Open-Meteo weather and GloFAS river telemetry only.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800">
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -360,7 +398,9 @@ export function VisualIntelPanel({
                 Severity: {vision.severity}
               </span>
               <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                Confidence {vision.confidencePct}%
+                {vision.isTelemetryOnly
+                  ? 'Visual Conf: 0% (No Media)'
+                  : `Confidence ${vision.confidencePct}%`}
               </span>
             </div>
 
@@ -374,13 +414,13 @@ export function VisualIntelPanel({
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                 <div className="text-[11px] text-slate-500">Exposed People</div>
                 <div className="text-sm font-bold text-slate-900">
-                  ~{vision.exposedPeopleEstimate}
+                  {vision.isTelemetryOnly ? 'N/A (No media)' : `~${vision.exposedPeopleEstimate}`}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                 <div className="text-[11px] text-slate-500">Exposed Vehicles</div>
                 <div className="text-sm font-bold text-slate-900">
-                  ~{vision.exposedVehiclesEstimate}
+                  {vision.isTelemetryOnly ? 'N/A (No media)' : `~${vision.exposedVehiclesEstimate}`}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
@@ -398,7 +438,9 @@ export function VisualIntelPanel({
               </div>
               <div>
                 <span className="font-semibold text-slate-800">Timeline: </span>
-                <span className="text-slate-600">{vision.timelineProgression}</span>
+                <span className="text-slate-600">
+                  {vision.timelineProgression}
+                </span>
               </div>
               <div className="rounded-lg border border-sky-100 bg-sky-50/70 p-2.5 text-sky-900">
                 <span className="font-semibold">Immediate Action: </span>
@@ -430,27 +472,35 @@ export function VisualIntelPanel({
               </div>
               {vision.detections.length === 0 ? (
                 <p className="mt-1 text-xs text-slate-500">
-                  No distinct bounding boxes returned for uploaded frames.
+                  No distinct bounding boxes returned for current input.
                 </p>
               ) : (
                 <div className="mt-1.5 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
-                  {vision.detections.map((det) => (
-                    <button
-                      key={det.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedFrameIdx(det.frameIndex);
-                        setViewMode('canvas');
-                        setShowBoxes(true);
-                      }}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 shadow-2xs transition hover:border-sky-400 hover:bg-sky-50"
-                    >
-                      <span className="font-semibold">{det.label}</span>{' '}
-                      <span className="text-slate-400">
-                        F{det.frameIndex + 1} · {det.confidencePct}%
-                      </span>
-                    </button>
-                  ))}
+                  {vision.detections.map((det) => {
+                    const active = highlightedBoxId === det.id;
+                    return (
+                      <button
+                        key={det.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedFrameIdx(det.frameIndex);
+                          setHighlightedBoxId(det.id);
+                          setViewMode('canvas');
+                          setShowBoxes(true);
+                        }}
+                        className={`rounded-md border px-2 py-1 text-[11px] shadow-2xs transition ${
+                          active
+                            ? 'border-sky-600 bg-sky-50 text-sky-900'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-sky-400 hover:bg-sky-50'
+                        }`}
+                      >
+                        <span className="font-semibold">{det.label}</span>{' '}
+                        <span className="text-slate-400">
+                          F{det.frameIndex + 1} · {det.confidencePct}%
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import type {
   Coordinates,
   ExtractedKeyframe,
+  IncidentMetadata,
   PipelineBundle,
   TelemetryResponse,
 } from '@/lib/types';
@@ -13,6 +14,7 @@ export interface PdfExportInput {
   telemetry: TelemetryResponse;
   frames: ExtractedKeyframe[];
   pipeline: PipelineBundle | null;
+  incidentMeta?: IncidentMetadata;
 }
 
 const PAGE_W = 210;
@@ -41,7 +43,7 @@ function writeWrapped(
   x: number,
   y: number,
   maxW: number,
-  lineHeight = 4.3
+  lineHeight = 4.2
 ): number {
   const lines = doc.splitTextToSize(sanitizeAscii(text), maxW) as string[];
   doc.text(lines, x, y);
@@ -55,7 +57,7 @@ function addPageFooter(doc: jsPDF, pageNum: number, totalPages: number): void {
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'AegisISRO v2 — Multi-Agent Disaster Assessment & Dispatch Brief',
+    'AegisISRO DEOC — Official Multi-Agent Situation & Rescue Dispatch Brief',
     MARGIN,
     289
   );
@@ -65,13 +67,13 @@ function addPageFooter(doc: jsPDF, pageNum: number, totalPages: number): void {
 }
 
 /**
- * Generates a crisp 2-page executive PDF situation & dispatch brief.
- * Page 1 covers incident location, live telemetry, visual assessment, and annotated keyframes.
- * Page 2 covers prioritized hubs, coupled rescue orders, shortages, ISRO tasking, and Agent 5 audit.
+ * Generates an official 2-page DEOC emergency situation & dispatch brief.
+ * Page 1 covers DEOC ID, live weather + 6h trajectory, GloFAS/DEM terrain, visual assessment & annotated frames.
+ * Page 2 covers OSRM/DEM-verified staging hubs, coupled orders + demand math, shortages, ISRO tasking & Audit.
  */
 export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const { zoneName, center, telemetry, frames, pipeline } = input;
+  const { zoneName, center, telemetry, frames, pipeline, incidentMeta } = input;
   const vision = pipeline?.vision;
   const geo = pipeline?.geospatial;
   const dispatch = pipeline?.dispatch;
@@ -79,47 +81,76 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   const audit = pipeline?.audit;
 
   const weather = geo?.weather ?? telemetry.weather;
+  const hydrology = geo?.hydrology ?? telemetry.hydrology;
   const hubs = geo?.prioritizedHubs ?? telemetry.hubs;
 
   // === PAGE 1 ===
   doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, PAGE_W, 24, 'F');
+  doc.rect(0, 0, PAGE_W, 25, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
+  doc.setFontSize(13.5);
   doc.setTextColor(255, 255, 255);
-  doc.text('AegisISRO v2 — Incident & Visual Brief', MARGIN, 11);
+  const incLabel = incidentMeta?.incidentId
+    ? `[${incidentMeta.incidentId}] `
+    : '';
+  doc.text(
+    sanitizeAscii(`AegisISRO DEOC — ${incLabel}Situation & Visual Brief`),
+    MARGIN,
+    11
+  );
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(203, 213, 225);
+  const officerText = incidentMeta
+    ? ` | Duty: ${incidentMeta.dutyOfficer || 'DEOC Commander'} (${incidentMeta.incidentStatus})`
+    : '';
   doc.text(
     sanitizeAscii(
-      `${zoneName} (${center.lat.toFixed(4)} N, ${center.lon.toFixed(4)} E) | Generated ${new Date().toLocaleString()}`
+      `${zoneName} (${center.lat.toFixed(4)} N, ${center.lon.toFixed(4)} E)${officerText} | ${new Date().toLocaleString()}`
     ),
     MARGIN,
     18.5
   );
 
   let y = 31;
-  y = drawSectionHeading(doc, '1. Live Atmospheric & Geospatial Baseline', y);
+  y = drawSectionHeading(
+    doc,
+    '1. Live Weather, 6h Rain Trajectory, DEM Elevation & GloFAS River Status',
+    y
+  );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.setTextColor(30, 41, 59);
   y = writeWrapped(
     doc,
-    `Weather (${weather.source}): ${weather.condition} | Temp ${weather.temperatureC} C | Rain ${weather.precipitationMm} mm | Wind ${weather.windSpeedKmh} km/h | Cloud Cover ${weather.cloudCoverPct}%`,
+    `Weather (${weather.source}): ${weather.condition} | Temp ${weather.temperatureC} C | Rain Now ${weather.precipitationMm} mm | Next 6h +${weather.forecastRain6hMm} mm (24h: ${weather.precipitation24hMm} mm) | Wind ${weather.windSpeedKmh} km/h (6h peak ${weather.forecastMaxWind6hKmh} km/h) | Cloud Cover ${weather.cloudCoverPct}%`,
     MARGIN,
     y,
     CONTENT_W
   );
   y += 1.5;
+  const riverStr =
+    hydrology.riverDischargeM3s !== null
+      ? `${hydrology.riverDischargeM3s} m3/s vs 30d median ${hydrology.riverMedianM3s} m3/s (Ratio ${hydrology.floodRatio}x, Band: ${hydrology.floodRiskBand})`
+      : `${hydrology.floodRiskBand} (${hydrology.source})`;
   y = writeWrapped(
     doc,
-    `Hub Directory (${geo?.hubsSource ?? telemetry.hubsSource}): ${hubs.length} verified hubs mapped around incident pin.`,
+    `Terrain & Hydrology: DEM Elevation ${hydrology.elevationM !== null ? `${hydrology.elevationM} m ASL` : 'N/A'} | River Discharge: ${riverStr} | Routing: ${geo?.routingSource ?? telemetry.routingSource}`,
     MARGIN,
     y,
     CONTENT_W
   );
+  if (incidentMeta?.fieldNotes?.trim()) {
+    y += 1.5;
+    y = writeWrapped(
+      doc,
+      `Officer Field Notes: ${incidentMeta.fieldNotes}`,
+      MARGIN,
+      y,
+      CONTENT_W
+    );
+  }
   y += 4;
 
   y = drawSectionHeading(doc, '2. Agent 1 — Multimodal Visual Intelligence', y);
@@ -129,7 +160,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
     doc.setTextColor(100, 116, 139);
     y = writeWrapped(
       doc,
-      '5-Agent pipeline has not been executed for this session yet. Telemetry baseline exported.',
+      '5-Agent pipeline has not been executed for this incident yet. Telemetry baseline exported.',
       MARGIN,
       y,
       CONTENT_W
@@ -137,26 +168,32 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   } else {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.setTextColor(vision.isDisaster ? 2 : 185, vision.isDisaster ? 132 : 28, vision.isDisaster ? 199 : 28);
-    const statusLine = vision.isDisaster
-      ? `CONFIRMED ${vision.hazardType.toUpperCase()} | Severity: ${vision.severity} | Confidence: ${vision.confidencePct}%`
-      : `NON-DISASTER HALT | ${vision.rejectionReason || 'No active hazard detected in media.'}`;
+    doc.setTextColor(
+      vision.isDisaster ? 2 : 185,
+      vision.isDisaster ? 132 : 28,
+      vision.isDisaster ? 199 : 28
+    );
+    const statusLine = !vision.isDisaster
+      ? `NON-DISASTER HALT | ${vision.rejectionReason || 'No active hazard detected in media.'}`
+      : vision.isTelemetryOnly
+        ? `TELEMETRY-ONLY ASSESSMENT (${vision.hazardType.toUpperCase()}) | Severity: ${vision.severity} | Visual Confidence: 0% (No Imagery)`
+        : `CONFIRMED ${vision.hazardType.toUpperCase()} | Severity: ${vision.severity} | Visual Confidence: ${vision.confidencePct}%`;
     y = writeWrapped(doc, statusLine, MARGIN, y, CONTENT_W);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(30, 41, 59);
     y += 1;
     y = writeWrapped(
       doc,
-      `Metrics: Hazard Coverage ${vision.hazardCoveragePct}% | Exposed People ${vision.exposedPeopleEstimate} | Exposed Vehicles ${vision.exposedVehiclesEstimate} | Avg Motion ${vision.avgMotionScore}/100 | Engine ${vision.engineUsed}`,
+      `Metrics: Hazard Coverage ${vision.hazardCoveragePct}% | Exposed People ${vision.isTelemetryOnly ? 'N/A' : vision.exposedPeopleEstimate} | Exposed Vehicles ${vision.isTelemetryOnly ? 'N/A' : vision.exposedVehiclesEstimate} | Avg Motion ${vision.avgMotionScore}/100 | Engine ${vision.engineUsed}`,
       MARGIN,
       y,
       CONTENT_W
     );
-    y += 1.5;
+    y += 1.2;
     y = writeWrapped(doc, `Summary: ${vision.summary}`, MARGIN, y, CONTENT_W);
-    y += 1.5;
+    y += 1.2;
     y = writeWrapped(
       doc,
       `Timeline: ${vision.timelineProgression}`,
@@ -164,7 +201,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
       y,
       CONTENT_W
     );
-    y += 1.5;
+    y += 1.2;
     y = writeWrapped(
       doc,
       `Immediate Action: ${vision.recommendedImmediateAction}`,
@@ -174,7 +211,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
     );
   }
 
-  y += 5;
+  y += 4;
   y = drawSectionHeading(
     doc,
     '3. Keyframe Evidence with AI 2D Bounding Boxes',
@@ -183,11 +220,11 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
 
   if (frames.length === 0) {
     doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(100, 116, 139);
     writeWrapped(
       doc,
-      'No drone photo or video frames uploaded. Zone-level baseline telemetry applied.',
+      'No drone photo or video frames uploaded. Live meteorological, hydrology, and road network telemetry applied.',
       MARGIN,
       y,
       CONTENT_W
@@ -195,7 +232,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   } else {
     const picked = frames.slice(0, 2);
     const imgW = 86;
-    const imgH = 52;
+    const imgH = 50;
     for (let idx = 0; idx < picked.length; idx += 1) {
       const frame = picked[idx];
       if (!frame) continue;
@@ -223,12 +260,12 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
         doc.text(`Keyframe #${frame.index + 1}`, xPos + 4, y + 8);
       }
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
+      doc.setFontSize(7.8);
       doc.setTextColor(71, 85, 105);
       doc.text(
         `Frame ${frame.index + 1} @ ${frame.timestampSec.toFixed(1)}s | Motion ${frame.motionScore}/100 | Boxes: ${boxList.length}`,
         xPos,
-        y + imgH + 5
+        y + imgH + 4.5
       );
     }
   }
@@ -242,37 +279,48 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(255, 255, 255);
-  doc.text('AegisISRO v2 — Dispatch Plan, ISRO Tasking & Audit', MARGIN, 12.5);
+  doc.text(
+    sanitizeAscii(
+      `AegisISRO DEOC — ${incLabel}Dispatch, Routing, ISRO Tasking & Audit`
+    ),
+    MARGIN,
+    12.5
+  );
 
-  let y2 = 28;
+  let y2 = 27;
   y2 = drawSectionHeading(
     doc,
-    '4. Prioritized Emergency Hubs & Road ETAs (1.35x Road Factor)',
+    '4. Prioritized Emergency Hubs (OSRM Driving Distance, DEM & Contact)',
     y2
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   doc.setTextColor(30, 41, 59);
   for (const hub of hubs.slice(0, 5)) {
+    const elevStr =
+      typeof hub.elevationDeltaM === 'number'
+        ? ` | DEM ${hub.elevationM}m (${hub.elevationDeltaM >= 0 ? '+' : ''}${hub.elevationDeltaM}m)`
+        : '';
+    const phoneStr = hub.phone ? ` | Tel ${hub.phone}` : '';
     y2 = writeWrapped(
       doc,
-      `- ${hub.name} [${hub.category.replace('_', ' ')}] — ${hub.distanceKm.toFixed(1)} km | ETA ~${hub.etaMin} min | Relevance ${hub.relevanceScore}`,
+      `- ${hub.name} [${hub.category.replace('_', ' ')}] — ${hub.distanceKm.toFixed(1)} km | ETA ~${hub.etaMin}m (${hub.routingSource ?? 'Corridor'})${elevStr}${phoneStr}`,
       MARGIN,
       y2,
       CONTENT_W,
-      4.1
+      3.9
     );
   }
-  y2 += 4;
+  y2 += 3.5;
 
   y2 = drawSectionHeading(
     doc,
-    '5. Agent 3 — Hazard-Coupled Rescue Dispatch Orders & Shortages',
+    '5. Agent 3 — Hazard-Coupled Rescue Dispatch Orders & Formula Audit',
     y2
   );
   if (!dispatch) {
     doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(100, 116, 139);
     y2 = writeWrapped(
       doc,
@@ -283,19 +331,29 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
     );
   } else {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(15, 23, 42);
     y2 = writeWrapped(
       doc,
-      `Hazard: ${dispatch.hazardType} | Risk Score: ${dispatch.overallRiskScore}/100 | Priority: ${dispatch.priorityLevel}`,
+      `Hazard: ${dispatch.hazardType} | Risk Score: ${dispatch.overallRiskScore}/100 | Priority: ${dispatch.priorityLevel}${dispatch.weatherEscalationApplied ? ' | +15% Weather Buffer Active' : ''}`,
       MARGIN,
       y2,
       CONTENT_W
     );
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.3);
     y2 = writeWrapped(doc, dispatch.commanderBrief, MARGIN, y2 + 1, CONTENT_W);
-    y2 += 2;
+    if (dispatch.riskFormulaBreakdown.length > 0) {
+      y2 = writeWrapped(
+        doc,
+        `Risk Math: ${dispatch.riskFormulaBreakdown.join(' | ')}`,
+        MARGIN,
+        y2 + 1,
+        CONTENT_W,
+        3.8
+      );
+    }
+    y2 += 1.5;
 
     if (dispatch.orders.length === 0) {
       y2 = writeWrapped(
@@ -309,19 +367,19 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
       for (const order of dispatch.orders) {
         y2 = writeWrapped(
           doc,
-          `[${order.orderId}] ${order.unitsAssigned}x ${order.unitType} from ${order.originHubName} (ETA ${order.etaMin}m, ${order.priority}) — ${order.instructions}`,
+          `[${order.orderId}] ${order.unitsAssigned}x ${order.unitType} from ${order.originHubName} (${order.distanceKm.toFixed(1)} km, ETA ${order.etaMin}m, ${order.priority}) — ${order.instructions}`,
           MARGIN,
           y2,
           CONTENT_W,
-          4
+          3.9
         );
       }
     }
 
-    y2 += 2;
+    y2 += 1.5;
     doc.setFont('helvetica', 'bold');
     doc.text('Resource Shortage Check:', MARGIN, y2);
-    y2 += 4.2;
+    y2 += 4;
     doc.setFont('helvetica', 'normal');
     if (dispatch.shortages.length === 0) {
       y2 = writeWrapped(
@@ -338,20 +396,21 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
           `SHORTAGE ${s.resourceLabel}: Required ${s.required}, Available ${s.available} (Deficit ${s.deficit}) — ${s.mitigation}`,
           MARGIN,
           y2,
-          CONTENT_W
+          CONTENT_W,
+          3.9
         );
       }
     }
   }
 
-  y2 += 4;
+  y2 += 3.5;
   y2 = drawSectionHeading(
     doc,
     '6. Agent 4 — Dynamic ISRO DMSP Satellite Tasking',
     y2
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   doc.setTextColor(30, 41, 59);
   if (!isro) {
     y2 = writeWrapped(
@@ -372,14 +431,14 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
     y2 = writeWrapped(doc, isro.taskingRationale, MARGIN, y2 + 1, CONTENT_W);
   }
 
-  y2 += 4;
+  y2 += 3.5;
   y2 = drawSectionHeading(
     doc,
     '7. Agent 5 — Hallucination & Cross-Agent Grounding Audit',
     y2
   );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   if (!audit) {
     writeWrapped(
       doc,
@@ -406,7 +465,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
         MARGIN,
         y2,
         CONTENT_W,
-        4
+        3.9
       );
     }
   }
@@ -415,7 +474,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   return doc;
 }
 
-/** Builds and triggers browser download of the 2-page AegisISRO v2 PDF brief. */
+/** Builds and triggers browser download of the 2-page AegisISRO DEOC PDF brief. */
 export async function downloadAegisPdf(input: PdfExportInput): Promise<void> {
   const doc = await buildAegisPdfDoc(input);
   const slug = input.zoneName
@@ -423,5 +482,8 @@ export async function downloadAegisPdf(input: PdfExportInput): Promise<void> {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 32);
-  doc.save(`aegis-isro-v2-${slug || 'incident'}-brief.pdf`);
+  const prefix = input.incidentMeta?.incidentId
+    ? `${input.incidentMeta.incidentId.toLowerCase()}-`
+    : 'aegis-deoc-';
+  doc.save(`${prefix}${slug || 'incident'}-brief.pdf`);
 }

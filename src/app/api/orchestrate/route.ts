@@ -19,9 +19,14 @@ import {
   type GeospatialAgentOutput,
   type HazardType,
   type IsroAgentOutput,
+  type SeverityLevel,
   type TelemetryResponse,
   type VisionAgentOutput,
 } from '@/lib/types';
+import {
+  computeHazardBoxAreaPct,
+  sanitizeBoundingBox,
+} from '@/lib/videoProcessor';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -304,7 +309,7 @@ function runAgent5Audit(params: {
   });
   if (badMath.length > 0) flags.push('Shortage arithmetic mismatch');
 
-  // Check 4: ISRO Cloud-Cover Consistency
+  // Check 4: ISRO Cloud-Cover Synchronization
   const expectedSar = geospatial.weather.cloudCoverPct >= 45;
   const isroMatch = isro.cloudPenetrationNeeded === expectedSar;
   checks.push({
@@ -315,6 +320,30 @@ function runAgent5Audit(params: {
       : 'Cloud-penetration flag disagrees with weather telemetry.',
   });
   if (!isroMatch) flags.push('ISRO cloud flag mismatch');
+
+  // Check 5: Flood/Cyclone Elevation Refuge Check (when DEM data is available)
+  if (
+    (vision.hazardType === 'Flood' || vision.hazardType === 'Cyclone') &&
+    geospatial.hydrology.elevationM !== null &&
+    dispatch.orders.length > 0
+  ) {
+    const lowHubs = dispatch.orders.filter((order) => {
+      const hub = geospatial.prioritizedHubs.find(
+        (h) => h.name === order.originHubName
+      );
+      return (
+        typeof hub?.elevationDeltaM === 'number' && hub.elevationDeltaM <= -4
+      );
+    });
+    checks.push({
+      checkName: 'Flood Elevation Refuge Safety',
+      passed: lowHubs.length === 0,
+      detail:
+        lowHubs.length === 0
+          ? `All dispatch staging hubs sit safely above deep inundation basin (incident DEM ${geospatial.hydrology.elevationM}m ASL).`
+          : `${lowHubs.length} staging hub(s) sit >= 4m lower than incident basin — verify local road passability.`,
+    });
+  }
 
   const passedCount = checks.filter((c) => c.passed).length;
   const groundedScorePct = Math.round((passedCount / checks.length) * 100);
@@ -424,32 +453,42 @@ export async function POST(req: NextRequest) {
           const sanitizedDetections = outcome.data.detections.map((d) => ({
             ...d,
             frameIndex: Math.min(input.frames.length - 1, Math.max(0, d.frameIndex)),
+            box_2d: sanitizeBoundingBox(d.box_2d),
           }));
+
+          const boxCoverage = computeHazardBoxAreaPct(sanitizedDetections);
+          const mergedCoverage =
+            boxCoverage > 0 && outcome.data.hazardCoveragePct === 0
+              ? boxCoverage
+              : outcome.data.hazardCoveragePct;
 
           visionResult = {
             ...outcome.data,
+            hazardCoveragePct: mergedCoverage,
             detections: sanitizedDetections,
             framesAnalyzed: input.frames.length,
             engineUsed: outcome.engineUsed,
             avgMotionScore: input.avgMotionScore,
+            isTelemetryOnly: false,
           };
         } else {
           visionResult = {
             isDisaster: true,
             hazardType: input.defaultHazard,
-            severity: 'Severe',
-            confidencePct: 80,
-            hazardCoveragePct: 40,
-            exposedPeopleEstimate: 12,
-            exposedVehiclesEstimate: 4,
-            summary: `Telemetry-only assessment active for ${input.zoneName} (${input.defaultHazard} baseline). Upload a photo or video in Visual Intel for live bounding-box detection.`,
-            timelineProgression: 'No video frames uploaded yet; using active incident location telemetry.',
-            affectedInfrastructure: ['Sector Arterial Corridor', 'Residential Perimeter'],
-            recommendedImmediateAction: `Stage ${input.defaultHazard} response units at nearest verified hub.`,
+            severity: 'Moderate',
+            confidencePct: 0,
+            hazardCoveragePct: 0,
+            exposedPeopleEstimate: 0,
+            exposedVehiclesEstimate: 0,
+            summary: `Telemetry-only operational baseline for ${input.zoneName} (${input.defaultHazard}). No photo/video uploaded—visual confidence is 0% until imagery is attached.`,
+            timelineProgression: 'No video keyframes submitted; dispatching from physical weather, GloFAS flood, and DEM terrain telemetry.',
+            affectedInfrastructure: [],
+            recommendedImmediateAction: `Verify conditions on ground or upload drone/citizen media in Visual Intel for live object detection.`,
             detections: [],
             framesAnalyzed: 0,
-            engineUsed: 'Location Telemetry Mode',
+            engineUsed: 'Telemetry Baseline (No Imagery)',
             avgMotionScore: 0,
+            isTelemetryOnly: true,
           };
         }
 
@@ -458,32 +497,83 @@ export async function POST(req: NextRequest) {
           agentId: 'vision',
           latencyMs: Math.max(1, Date.now() - t1),
           engineUsed: visionResult.engineUsed,
-          handoffSummary: visionResult.isDisaster
-            ? `${visionResult.hazardType} (${visionResult.severity}) • ${visionResult.detections.length} bounding boxes`
-            : 'Non-disaster media rejected',
+          handoffSummary: visionResult.isTelemetryOnly
+            ? `No media uploaded • Telemetry assessment (${visionResult.hazardType})`
+            : visionResult.isDisaster
+              ? `${visionResult.hazardType} (${visionResult.severity}) • ${visionResult.detections.length} bounding boxes`
+              : 'Non-disaster media rejected',
           payload: visionResult,
         });
 
-        // 2. AGENT 2: GEOSPATIAL & TELEMETRY SYNCHRONIZER
+        // 2. AGENT 2: GEOSPATIAL, DEM ELEVATION, GLOFAS & OSRM ROUTER
         const t2 = startAgent('geospatial', 'Agent 2: Geospatial & Hub Router');
         const effectiveHazard: HazardType = visionResult.isDisaster
           ? visionResult.hazardType
           : input.defaultHazard;
 
-        const baseTelemetry = await fetchSynchronizedTelemetry({
-          lat: input.lat,
-          lon: input.lon,
-          zoneName: input.zoneName,
-          hazard: effectiveHazard,
-        });
+        const cached = input.cachedTelemetry as TelemetryResponse | undefined;
+        const canReuseCached =
+          Boolean(cached?.weather) &&
+          Boolean(cached?.hydrology) &&
+          Array.isArray(cached?.hubs) &&
+          cached!.hubs.length > 0 &&
+          Math.abs(cached!.center.lat - input.lat) < 0.001 &&
+          Math.abs(cached!.center.lon - input.lon) < 0.001 &&
+          effectiveHazard === input.defaultHazard;
+
+        const baseTelemetry = canReuseCached
+          ? cached!
+          : await fetchSynchronizedTelemetry({
+              lat: input.lat,
+              lon: input.lon,
+              zoneName: input.zoneName,
+              hazard: effectiveHazard,
+            });
+
+        // If imagery changed from defaultHazard -> telemetry-only severity now uses real weather/hydrology!
+        if (visionResult.isTelemetryOnly) {
+          const w = baseTelemetry.weather;
+          const h = baseTelemetry.hydrology;
+          let physicalSev: SeverityLevel = 'Low';
+          if (
+            w.precipitationMm >= 20 ||
+            w.forecastRain6hMm >= 40 ||
+            w.windSpeedKmh >= 60 ||
+            h.floodRiskBand === 'Severe'
+          ) {
+            physicalSev = 'Critical';
+          } else if (
+            w.precipitationMm >= 8 ||
+            w.forecastRain6hMm >= 20 ||
+            w.windSpeedKmh >= 35 ||
+            h.floodRiskBand === 'Alert'
+          ) {
+            physicalSev = 'Severe';
+          } else if (
+            w.precipitationMm >= 2 ||
+            w.forecastRain6hMm >= 6 ||
+            h.floodRiskBand === 'Watch'
+          ) {
+            physicalSev = 'Moderate';
+          }
+          visionResult = { ...visionResult, severity: physicalSev };
+        }
 
         const prioritizedHubs = prioritizeHubsForHazard(
           baseTelemetry.hubs,
           effectiveHazard
         );
+        const routeByHubId = new Map(
+          baseTelemetry.routes.map((r) => [r.hubId, r])
+        );
         const routes = prioritizedHubs
           .slice(0, 4)
-          .map((h) => buildRouteLine(h, { lat: input.lat, lon: input.lon }));
+          .map(
+            (h) =>
+              routeByHubId.get(h.id) ??
+              buildRouteLine(h, { lat: input.lat, lon: input.lon })
+          );
+
         const impactRadiusM =
           visionResult.severity === 'Critical'
             ? 1400
@@ -495,18 +585,20 @@ export async function POST(req: NextRequest) {
           hazardType: effectiveHazard,
           impactRadiusM,
           weather: baseTelemetry.weather,
+          hydrology: baseTelemetry.hydrology,
           prioritizedHubs,
           routes,
           hubsSource: baseTelemetry.hubsSource,
-          geospatialSummary: `${prioritizedHubs.length} emergency hubs prioritized for ${effectiveHazard}. Top staging hub: ${prioritizedHubs[0]?.name ?? 'District Perimeter'} (${prioritizedHubs[0]?.distanceKm ?? 0} km).`,
+          routingSource: baseTelemetry.routingSource,
+          geospatialSummary: `${prioritizedHubs.length} hubs ranked for ${effectiveHazard} (${baseTelemetry.routingSource}). Top hub: ${prioritizedHubs[0]?.name ?? 'District Perimeter'} (${prioritizedHubs[0]?.distanceKm ?? 0} km, ~${prioritizedHubs[0]?.etaMin ?? 0} min).`,
         };
 
         emit({
           type: 'agent_complete',
           agentId: 'geospatial',
           latencyMs: Math.max(1, Date.now() - t2),
-          engineUsed: baseTelemetry.weather.source,
-          handoffSummary: `${prioritizedHubs.length} hubs ranked for ${effectiveHazard} • ${baseTelemetry.weather.cloudCoverPct}% clouds`,
+          engineUsed: `${baseTelemetry.weather.source} + ${baseTelemetry.routingSource}`,
+          handoffSummary: `${prioritizedHubs.length} hubs • DEM ${baseTelemetry.hydrology.elevationM ?? '—'}m • ${baseTelemetry.weather.cloudCoverPct}% clouds`,
           payload: geoResult,
         });
 
@@ -516,13 +608,14 @@ export async function POST(req: NextRequest) {
           hazardType: visionResult.isDisaster ? visionResult.hazardType : 'None',
           vision: visionResult,
           weather: geoResult.weather,
+          hydrology: geoResult.hydrology,
           hubs: geoResult.prioritizedHubs,
           inventory: input.inventory,
         });
 
         let commanderBrief = !visionResult.isDisaster
           ? 'Dispatch halted automatically: uploaded media does not depict a disaster.'
-          : `Risk ${coupled.overallRiskScore}/100 (${coupled.priorityLevel}) for ${visionResult.hazardType}. Deploying ${coupled.orders.map((o) => `${o.unitsAssigned}x ${o.unitType}`).join(', ')} from verified hubs.`;
+          : `Risk ${coupled.overallRiskScore}/100 (${coupled.priorityLevel}) for ${visionResult.hazardType}. Deploying ${coupled.orders.map((o) => `${o.unitsAssigned}x ${o.unitType}`).join(', ')} via ${geoResult.routingSource}.`;
         let dispatchEngine = 'Coupled Spatial Planner';
         let finalOrders = coupled.orders;
 
@@ -535,6 +628,7 @@ export async function POST(req: NextRequest) {
               hazardType: visionResult.hazardType,
               severity: visionResult.severity,
               weather: geoResult.weather,
+              hydrology: geoResult.hydrology,
               orders: coupled.orders,
               shortages: coupled.shortages,
             }),
@@ -571,6 +665,8 @@ export async function POST(req: NextRequest) {
           priorityLevel: coupled.priorityLevel,
           orders: finalOrders,
           shortages: coupled.shortages,
+          riskFormulaBreakdown: coupled.riskFormulaBreakdown,
+          weatherEscalationApplied: coupled.weatherEscalationApplied,
           engineUsed: dispatchEngine,
         };
 

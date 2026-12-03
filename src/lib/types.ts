@@ -32,6 +32,8 @@ export type HubCategory = 'hospital' | 'fire_station' | 'police' | 'shelter';
 
 export type AgentId = 'vision' | 'geospatial' | 'dispatch' | 'isro' | 'audit';
 
+export type RoutingSource = 'OSRM Live Road Network' | 'Estimated Corridor';
+
 export interface Coordinates {
   lat: number;
   lon: number;
@@ -51,9 +53,21 @@ export interface WeatherTelemetry {
   precipitationMm: number;
   windSpeedKmh: number;
   cloudCoverPct: number;
+  forecastRain6hMm: number;
+  forecastMaxWind6hKmh: number;
+  precipitation24hMm: number;
   condition: string;
   source: string;
   updatedAt: string;
+}
+
+export interface HydrologyTelemetry {
+  elevationM: number | null;
+  riverDischargeM3s: number | null;
+  riverMedianM3s: number | null;
+  floodRatio: number | null;
+  floodRiskBand: 'Normal' | 'Watch' | 'Alert' | 'Severe' | 'Unavailable';
+  source: string;
 }
 
 export interface EmergencyHub {
@@ -62,10 +76,16 @@ export interface EmergencyHub {
   category: HubCategory;
   lat: number;
   lon: number;
+  straightKm?: number;
   distanceKm: number;
   etaMin: number;
   relevanceScore: number;
   source: string;
+  routingSource?: RoutingSource;
+  elevationM?: number | null;
+  elevationDeltaM?: number | null;
+  phone?: string;
+  emergencyServices?: boolean;
 }
 
 export interface RouteLine {
@@ -75,6 +95,7 @@ export interface RouteLine {
   straightKm: number;
   roadKm: number;
   etaMin: number;
+  routingSource: RoutingSource;
   coordinates: [number, number][];
 }
 
@@ -82,9 +103,37 @@ export interface TelemetryResponse {
   zoneName: string;
   center: Coordinates;
   weather: WeatherTelemetry;
+  hydrology: HydrologyTelemetry;
   hubs: EmergencyHub[];
   hubsSource: string;
+  routingSource: RoutingSource | 'Mixed (OSRM + Corridor)';
   routes: RouteLine[];
+}
+
+export interface LiveDisasterEvent {
+  id: string;
+  title: string;
+  category: string;
+  hazardType: Exclude<HazardType, 'None'>;
+  lat: number;
+  lon: number;
+  updatedAt: string;
+  source: 'NASA EONET Live';
+}
+
+export interface GeocodeResult {
+  label: string;
+  lat: number;
+  lon: number;
+  region?: string;
+  source: string;
+}
+
+export interface IncidentMetadata {
+  incidentId: string;
+  dutyOfficer: string;
+  incidentStatus: 'Reported' | 'Assessed' | 'Dispatched';
+  fieldNotes: string;
 }
 
 export interface ExtractedKeyframe {
@@ -93,7 +142,7 @@ export interface ExtractedKeyframe {
   mimeType: 'image/jpeg';
   dataUrl: string;
   bytes: number;
-  motionScore: number; // 0-100 scene-cut-safe visual delta from previous frame
+  motionScore: number;
 }
 
 export const detectionBoxZod = z.object({
@@ -133,15 +182,18 @@ export interface VisionAgentOutput extends z.infer<typeof visionOutputZod> {
   framesAnalyzed: number;
   engineUsed: string;
   avgMotionScore: number;
+  isTelemetryOnly?: boolean;
 }
 
 export interface GeospatialAgentOutput {
   hazardType: HazardType;
   impactRadiusM: number;
   weather: WeatherTelemetry;
+  hydrology: HydrologyTelemetry;
   prioritizedHubs: EmergencyHub[];
   routes: RouteLine[];
   hubsSource: string;
+  routingSource: RoutingSource | 'Mixed (OSRM + Corridor)';
   geospatialSummary: string;
 }
 
@@ -165,6 +217,7 @@ export interface DispatchOrder {
   originCategory: HubCategory;
   distanceKm: number;
   etaMin: number;
+  routingSource?: RoutingSource;
   priority: 'Immediate' | 'High' | 'Standard';
   instructions: string;
 }
@@ -185,6 +238,8 @@ export interface DispatchAgentOutput {
   priorityLevel: SeverityLevel;
   orders: DispatchOrder[];
   shortages: ResourceShortage[];
+  riskFormulaBreakdown: string[];
+  weatherEscalationApplied: boolean;
   engineUsed: string;
 }
 

@@ -21,9 +21,12 @@ import type {
   Coordinates,
   DispatchAgentOutput,
   ExtractedKeyframe,
+  GeocodeResult,
   GeospatialAgentOutput,
   HazardType,
+  IncidentMetadata,
   IsroAgentOutput,
+  LiveDisasterEvent,
   PipelineBundle,
   ResourceInventory,
   ResourceKey,
@@ -50,7 +53,7 @@ const INITIAL_TRACE: AgentTraceItem[] = [
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'Ranks hubs & live weather',
+    handoffSummary: 'OSRM roads, DEM & GloFAS',
   },
   {
     agentId: 'dispatch',
@@ -74,7 +77,7 @@ const INITIAL_TRACE: AgentTraceItem[] = [
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'Verifies math & consistency',
+    handoffSummary: 'Verifies math & refuge safety',
   },
 ];
 
@@ -88,17 +91,37 @@ function buildInitialTelemetry(): TelemetryResponse {
     center: first.center,
     weather: {
       temperatureC: 29.4,
-      precipitationMm: 14.2,
-      windSpeedKmh: 26.0,
-      cloudCoverPct: 82,
-      condition: 'Heavy Rain Showers (Regional Baseline)',
+      precipitationMm: 0.0,
+      windSpeedKmh: 14.0,
+      cloudCoverPct: 50,
+      forecastRain6hMm: 0.0,
+      forecastMaxWind6hKmh: 16.0,
+      precipitation24hMm: 0.0,
+      condition: 'Initializing Live Feed...',
       source: 'Regional Baseline',
       updatedAt: new Date().toISOString(),
     },
+    hydrology: {
+      elevationM: null,
+      riverDischargeM3s: null,
+      riverMedianM3s: null,
+      floodRatio: null,
+      floodRiskBand: 'Unavailable',
+      source: 'Syncing DEM & GloFAS...',
+    },
     hubs,
     hubsSource: 'Verified Baseline Directory',
+    routingSource: 'Estimated Corridor',
     routes,
   };
+}
+
+function makeIncidentId(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `DEOC-${y}${m}${d}-01`;
 }
 
 export default function AegisCommandWorkspace() {
@@ -114,6 +137,14 @@ export default function AegisCommandWorkspace() {
     buildInitialTelemetry
   );
   const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(false);
+  const [liveEvents, setLiveEvents] = useState<LiveDisasterEvent[]>([]);
+
+  const [incidentMeta, setIncidentMeta] = useState<IncidentMetadata>(() => ({
+    incidentId: makeIncidentId(),
+    dutyOfficer: 'DEOC Duty Commander',
+    incidentStatus: 'Reported',
+    fieldNotes: '',
+  }));
 
   const [activeTab, setActiveTab] = useState<TabId>('map');
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
@@ -170,7 +201,6 @@ export default function AegisCommandWorkspace() {
     };
   }, [vision, geospatial, dispatch, isro, audit, totalLatencyMs, completedAt]);
 
-  // Clean up object URL on unmount or swap
   useEffect(() => {
     return () => {
       if (mediaPreviewUrl) {
@@ -179,7 +209,25 @@ export default function AegisCommandWorkspace() {
     };
   }, [mediaPreviewUrl]);
 
-  // Fetch live Open-Meteo + OSM telemetry cleanly whenever location/hazard changes
+  // Fetch NASA EONET live active disasters cleanly on startup
+  useEffect(() => {
+    let active = true;
+    fetch('/api/events')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { events?: LiveDisasterEvent[] } | null) => {
+        if (active && data?.events) {
+          setLiveEvents(data.events);
+        }
+      })
+      .catch(() => {
+        // Non-critical feed
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Fetch synchronized Open-Meteo + GloFAS + DEM + OSRM telemetry on zone/pin change
   const refreshTelemetry = useCallback(
     async (coords: Coordinates, zName: string, hazard: HazardType) => {
       setIsLoadingTelemetry(true);
@@ -198,7 +246,7 @@ export default function AegisCommandWorkspace() {
           setTelemetry(data);
         }
       } catch {
-        // Keep synchronous baseline telemetry if offline
+        // Retain current telemetry cleanly if offline
       } finally {
         setIsLoadingTelemetry(false);
       }
@@ -210,6 +258,17 @@ export default function AegisCommandWorkspace() {
     void refreshTelemetry(center, zoneName, activeHazard);
   }, [center, zoneName, activeHazard, refreshTelemetry]);
 
+  const resetPipelineOutputs = () => {
+    setPipelineError(null);
+    setVision(null);
+    setGeospatial(null);
+    setDispatch(null);
+    setIsro(null);
+    setAudit(null);
+    setTotalLatencyMs(null);
+    setAgentSteps(INITIAL_TRACE);
+  };
+
   const handleSelectPreset = (id: ZonePresetId) => {
     const preset = ZONE_PRESETS.find((p) => p.id === id);
     if (!preset) return;
@@ -217,7 +276,22 @@ export default function AegisCommandWorkspace() {
     setCenter(preset.center);
     setZoneName(preset.name);
     setDefaultHazard(preset.defaultHazard);
-    setPipelineError(null);
+    resetPipelineOutputs();
+  };
+
+  const handleSelectGeocode = (hit: GeocodeResult) => {
+    setSelectedPresetId('custom-pin');
+    setCenter({ lat: hit.lat, lon: hit.lon });
+    setZoneName(hit.label.split(',').slice(0, 2).join(', '));
+    resetPipelineOutputs();
+  };
+
+  const handleSelectLiveEvent = (event: LiveDisasterEvent) => {
+    setSelectedPresetId('custom-pin');
+    setCenter({ lat: event.lat, lon: event.lon });
+    setZoneName(`${event.title} (NASA EONET)`);
+    setDefaultHazard(event.hazardType);
+    resetPipelineOutputs();
   };
 
   const handleRelocatePin = (coords: Coordinates) => {
@@ -226,6 +300,7 @@ export default function AegisCommandWorkspace() {
     setZoneName(
       `Custom Pin (${coords.lat.toFixed(3)}°N, ${coords.lon.toFixed(3)}°E)`
     );
+    resetPipelineOutputs();
   };
 
   const handleFileSelected = async (file: File) => {
@@ -345,7 +420,15 @@ export default function AegisCommandWorkspace() {
           } else if (evt.agentId === 'geospatial') {
             setGeospatial(evt.payload as GeospatialAgentOutput);
           } else if (evt.agentId === 'dispatch') {
-            setDispatch(evt.payload as DispatchAgentOutput);
+            const dPayload = evt.payload as DispatchAgentOutput;
+            setDispatch(dPayload);
+            if (dPayload.orders.length > 0) {
+              setIncidentMeta((prev) =>
+                prev.incidentStatus === 'Reported'
+                  ? { ...prev, incidentStatus: 'Assessed' }
+                  : prev
+              );
+            }
           } else if (evt.agentId === 'isro') {
             setIsro(evt.payload as IsroAgentOutput);
           } else if (evt.agentId === 'audit') {
@@ -410,6 +493,7 @@ export default function AegisCommandWorkspace() {
         telemetry,
         frames,
         pipeline: pipelineBundle,
+        incidentMeta,
       });
     } finally {
       setIsExportingPdf(false);
@@ -467,14 +551,18 @@ export default function AegisCommandWorkspace() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <TopCommandBar
+        incidentId={incidentMeta.incidentId}
         presets={ZONE_PRESETS}
         selectedPresetId={selectedPresetId}
         center={center}
+        liveEvents={liveEvents}
         isStreaming={isStreaming}
         isExportingPdf={isExportingPdf}
         audit={audit}
         hasPipelineResult={pipelineBundle !== null}
         onSelectPreset={handleSelectPreset}
+        onSelectGeocode={handleSelectGeocode}
+        onSelectLiveEvent={handleSelectLiveEvent}
         onRunPipeline={handleRunPipeline}
         onExportPdf={handleExportPdf}
       />
@@ -492,7 +580,7 @@ export default function AegisCommandWorkspace() {
         )}
 
         {/* Single-row accessible Tablist */}
-        <div className="border-b border-slate-200 bg-white px-2 pt-1 rounded-t-xl border-x border-t">
+        <div className="rounded-t-xl border-x border-t border-b border-slate-200 bg-white px-2 pt-1">
           <div
             role="tablist"
             aria-label="Command workspace panels"
@@ -570,9 +658,11 @@ export default function AegisCommandWorkspace() {
             <RescueDispatchPanel
               hazard={activeHazard}
               inventory={inventory}
+              incidentMeta={incidentMeta}
               dispatch={dispatch}
               vision={vision}
               onUpdateInventory={handleUpdateInventory}
+              onUpdateIncidentMeta={setIncidentMeta}
             />
           )}
           {activeTab === 'isro' && (

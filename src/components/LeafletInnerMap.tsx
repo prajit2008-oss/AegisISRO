@@ -15,6 +15,7 @@ interface LeafletInnerMapProps {
   routes: RouteLine[];
   impactRadiusM: number;
   basemap: 'street' | 'satellite';
+  selectedHubId: string | null;
   onRelocatePin: (coords: Coordinates) => void;
 }
 
@@ -39,18 +40,19 @@ export default function LeafletInnerMap({
   routes,
   impactRadiusM,
   basemap,
+  selectedHubId,
   onRelocatePin,
 }: LeafletInnerMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const overlayRef = useRef<L.LayerGroup | null>(null);
+  const markerByIdRef = useRef<Map<string, L.CircleMarker>>(new Map());
   const relocateCbRef = useRef(onRelocatePin);
   const initialCenterRef = useRef(center);
 
   relocateCbRef.current = onRelocatePin;
 
-  // Initialize Leaflet map once on mount
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -80,7 +82,6 @@ export default function LeafletInnerMap({
     };
   }, []);
 
-  // Swap Street vs Satellite basemap tiles
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -102,13 +103,13 @@ export default function LeafletInnerMap({
     tileRef.current = nextTile;
   }, [basemap]);
 
-  // Update markers, routes, impact circle, and recenter
   useEffect(() => {
     const map = mapRef.current;
     const overlay = overlayRef.current;
     if (!map || !overlay) return;
 
     overlay.clearLayers();
+    markerByIdRef.current.clear();
 
     // Impact ring
     L.circle([center.lat, center.lon], {
@@ -132,14 +133,22 @@ export default function LeafletInnerMap({
       )
       .addTo(overlay);
 
-    // Corridors / routes
+    // OSRM Live Roads (solid blue) vs Corridor Fallback (dashed slate-blue)
     for (const route of routes) {
+      const isOsrm = route.routingSource === 'OSRM Live Road Network';
       L.polyline(route.coordinates, {
-        color: '#0369a1',
-        weight: 2.5,
-        dashArray: '6 5',
-        opacity: 0.8,
-      }).addTo(overlay);
+        color: isOsrm ? '#0284c7' : '#64748b',
+        weight: isOsrm ? 3.5 : 2.2,
+        dashArray: isOsrm ? undefined : '6 6',
+        opacity: isOsrm ? 0.9 : 0.75,
+      })
+        .bindPopup(
+          `<div style="font-size:12px;">
+            <strong>${escapeHtml(route.hubName)}</strong><br/>
+            <span>${route.roadKm.toFixed(1)} km · ~${route.etaMin} min (${escapeHtml(route.routingSource)})</span>
+          </div>`
+        )
+        .addTo(overlay);
     }
 
     // Emergency hubs
@@ -147,11 +156,16 @@ export default function LeafletInnerMap({
       const color = HUB_COLORS[hub.category] ?? '#334155';
       const safeName = escapeHtml(hub.name);
       const safeCat = escapeHtml(hub.category.replace('_', ' '));
+      const elevInfo =
+        typeof hub.elevationDeltaM === 'number'
+          ? `<br/>DEM Elevation: ${hub.elevationM}m (${hub.elevationDeltaM >= 0 ? '+' : ''}${hub.elevationDeltaM}m vs pin)`
+          : '';
+      const phoneInfo = hub.phone ? `<br/>Phone: ${escapeHtml(hub.phone)}` : '';
 
-      L.circleMarker([hub.lat, hub.lon], {
-        radius: 7,
+      const marker = L.circleMarker([hub.lat, hub.lon], {
+        radius: hub.id === selectedHubId ? 10 : 7,
         color: '#ffffff',
-        weight: 2,
+        weight: hub.id === selectedHubId ? 3 : 2,
         fillColor: color,
         fillOpacity: 0.95,
       })
@@ -159,18 +173,29 @@ export default function LeafletInnerMap({
           `<div style="font-size:12px;">
             <strong>${safeName}</strong><br/>
             <span>${safeCat.toUpperCase()} · ${hub.distanceKm.toFixed(1)} km (~${hub.etaMin} min)</span>
+            ${elevInfo}${phoneInfo}
           </div>`
         )
         .addTo(overlay);
+
+      markerByIdRef.current.set(hub.id, marker);
     }
 
     map.setView([center.lat, center.lon], map.getZoom(), { animate: true });
-  }, [center, hubs, routes, impactRadiusM]);
+  }, [center, hubs, routes, impactRadiusM, selectedHubId]);
+
+  useEffect(() => {
+    if (!selectedHubId) return;
+    const marker = markerByIdRef.current.get(selectedHubId);
+    if (marker) {
+      marker.openPopup();
+    }
+  }, [selectedHubId]);
 
   return (
     <div
       ref={containerRef}
-      className="h-[430px] w-full bg-slate-100"
+      className="h-[460px] w-full bg-slate-100"
       aria-label="Interactive Geospatial Situation Map"
     />
   );

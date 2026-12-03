@@ -2,6 +2,7 @@ import type {
   DispatchOrder,
   EmergencyHub,
   HazardType,
+  HydrologyTelemetry,
   ResourceInventory,
   ResourceKey,
   ResourceShortage,
@@ -265,6 +266,7 @@ export function buildCoupledDispatchPlan(params: {
   hazardType: HazardType;
   vision: VisionAgentOutput | null;
   weather: WeatherTelemetry;
+  hydrology?: HydrologyTelemetry | null;
   hubs: EmergencyHub[];
   inventory: ResourceInventory;
 }): {
@@ -272,8 +274,10 @@ export function buildCoupledDispatchPlan(params: {
   priorityLevel: SeverityLevel;
   orders: DispatchOrder[];
   shortages: ResourceShortage[];
+  riskFormulaBreakdown: string[];
+  weatherEscalationApplied: boolean;
 } {
-  const { hazardType, vision, weather, hubs, inventory } = params;
+  const { hazardType, vision, weather, hydrology, hubs, inventory } = params;
 
   if (vision && !vision.isDisaster) {
     return {
@@ -281,6 +285,8 @@ export function buildCoupledDispatchPlan(params: {
       priorityLevel: 'None',
       orders: [],
       shortages: [],
+      riskFormulaBreakdown: ['Halted: non-disaster visual verification triggered 0 demand.'],
+      weatherEscalationApplied: false,
     };
   }
 
@@ -289,36 +295,77 @@ export function buildCoupledDispatchPlan(params: {
   const sev = vision?.severity ?? 'Moderate';
   const sevBase =
     sev === 'Critical'
-      ? 58
+      ? 54
       : sev === 'Severe'
-        ? 45
+        ? 42
         : sev === 'Moderate'
-          ? 30
-          : 18;
-  const weatherWeight =
-    (weather.precipitationMm >= 10 ? 15 : weather.precipitationMm > 0 ? 7 : 2) +
-    (weather.windSpeedKmh >= 40 ? 12 : 4);
-  const peopleWeight = Math.min(
-    15,
-    Math.round((vision?.exposedPeopleEstimate ?? 8) * 0.4)
+          ? 28
+          : 16;
+
+  const rainScore =
+    weather.precipitationMm >= 10 ? 12 : weather.precipitationMm > 0 ? 6 : 2;
+  const forecastScore =
+    weather.forecastRain6hMm >= 25
+      ? 10
+      : weather.forecastRain6hMm >= 10
+        ? 5
+        : 0;
+  const windScore = weather.windSpeedKmh >= 40 ? 10 : 3;
+  const floodScore =
+    hydrology?.floodRiskBand === 'Severe'
+      ? 12
+      : hydrology?.floodRiskBand === 'Alert'
+        ? 8
+        : hydrology?.floodRiskBand === 'Watch'
+          ? 4
+          : 0;
+
+  const peopleCount = vision?.isTelemetryOnly
+    ? 0
+    : (vision?.exposedPeopleEstimate ?? 0);
+  const peopleWeight = Math.min(14, Math.round(peopleCount * 0.4));
+
+  const overallRiskScore = Math.min(
+    100,
+    sevBase + rainScore + forecastScore + windScore + floodScore + peopleWeight
   );
-  const overallRiskScore = Math.min(100, sevBase + weatherWeight + peopleWeight);
+
+  const weatherEscalationApplied =
+    weather.forecastRain6hMm >= 25 ||
+    hydrology?.floodRiskBand === 'Severe' ||
+    hydrology?.floodRiskBand === 'Alert';
 
   const priorityLevel: SeverityLevel =
-    overallRiskScore >= 78
+    overallRiskScore >= 76
       ? 'Critical'
-      : overallRiskScore >= 58
+      : overallRiskScore >= 56
         ? 'Severe'
-        : overallRiskScore >= 36
+        : overallRiskScore >= 34
           ? 'Moderate'
           : 'Low';
 
-  const multiplier =
+  const baseMultiplier =
     priorityLevel === 'Critical'
       ? 1.5
       : priorityLevel === 'Severe'
         ? 1.25
         : 1.0;
+  const multiplier = weatherEscalationApplied
+    ? Math.min(1.75, baseMultiplier + 0.15)
+    : baseMultiplier;
+
+  const riskFormulaBreakdown: string[] = [
+    `Severity (${sev}): +${sevBase} pts`,
+    `Current Weather (Rain ${weather.precipitationMm}mm, Wind ${weather.windSpeedKmh}km/h): +${rainScore + windScore} pts`,
+    `6h Rain Trajectory (+${weather.forecastRain6hMm}mm expected): +${forecastScore} pts`,
+    ...(floodScore > 0
+      ? [`GloFAS River Band (${hydrology?.floodRiskBand}): +${floodScore} pts`]
+      : []),
+    ...(peopleWeight > 0
+      ? [`Exposed People Visual Count (~${peopleCount}): +${peopleWeight} pts`]
+      : [`Telemetry Mode: 0 assumed headcount until imagery uploaded`]),
+    `Demand Multiplier: ${multiplier.toFixed(2)}x${weatherEscalationApplied ? ' (Weather/Flood Buffer Active)' : ''}`,
+  ];
 
   const fallbackHub: EmergencyHub = hubs[0] ?? {
     id: 'local-staging',
@@ -330,6 +377,7 @@ export function buildCoupledDispatchPlan(params: {
     etaMin: 9,
     relevanceScore: 50,
     source: 'Baseline',
+    routingSource: 'Estimated Corridor',
   };
 
   const specs = getSpecsForHazard(effectiveHazard);
@@ -355,6 +403,7 @@ export function buildCoupledDispatchPlan(params: {
         originCategory: originHub.category,
         distanceKm: originHub.distanceKm,
         etaMin: originHub.etaMin,
+        routingSource: originHub.routingSource ?? 'Estimated Corridor',
         priority: idx < 2 ? 'Immediate' : idx === 2 ? 'High' : 'Standard',
         instructions: spec.baseInstruction(originHub.name),
       });
@@ -372,5 +421,12 @@ export function buildCoupledDispatchPlan(params: {
     }
   });
 
-  return { overallRiskScore, priorityLevel, orders, shortages };
+  return {
+    overallRiskScore,
+    priorityLevel,
+    orders,
+    shortages,
+    riskFormulaBreakdown,
+    weatherEscalationApplied,
+  };
 }

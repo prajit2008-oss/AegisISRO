@@ -41,6 +41,27 @@ export function estimateRoadEtaMin(
   return { roadKm, etaMin };
 }
 
+/**
+ * Applies realistic wet-road / flood-corridor impedance to driving ETAs
+ * during heavy precipitation, floods, or landslides.
+ */
+export function applyWeatherSpeedFactor(
+  baseEtaMin: number,
+  precipitationMm: number,
+  hazard: HazardType
+): number {
+  let factor = 1.0;
+  if (precipitationMm >= 15) {
+    factor = 1.3;
+  } else if (precipitationMm >= 5) {
+    factor = 1.15;
+  }
+  if (hazard === 'Flood' || hazard === 'Landslide' || hazard === 'Cyclone') {
+    factor = Math.max(factor, 1.2);
+  }
+  return Math.max(2, Math.round(baseEtaMin * factor));
+}
+
 /** Category priority weights tuned per detected disaster hazard. */
 function getCategoryWeightForHazard(
   category: HubCategory,
@@ -66,8 +87,8 @@ function getCategoryWeightForHazard(
 }
 
 /**
- * Ranks emergency hubs by combined hazard relevance and inverse road distance,
- * keeping dispatch hubs strictly tailored to the active disaster type.
+ * Ranks emergency hubs by hazard suitability, inverse road distance,
+ * emergency room readiness, and elevation refuge safety (higher ground preferred for floods).
  */
 export function prioritizeHubsForHazard(
   hubs: EmergencyHub[],
@@ -77,32 +98,41 @@ export function prioritizeHubsForHazard(
     .map((hub) => {
       const catWeight = getCategoryWeightForHazard(hub.category, hazard);
       const distPenalty = Math.min(35, hub.distanceKm * 2.4);
+      const emergencyBonus = hub.emergencyServices ? 4 : 0;
+      let elevationBonus = 0;
+      if (
+        (hazard === 'Flood' || hazard === 'Cyclone') &&
+        typeof hub.elevationDeltaM === 'number'
+      ) {
+        if (hub.elevationDeltaM >= 2) elevationBonus = 6;
+        else if (hub.elevationDeltaM <= -3) elevationBonus = -8;
+      }
       const relevanceScore = Number(
-        Math.max(5, Math.min(100, catWeight + 60 - distPenalty)).toFixed(1)
+        Math.max(
+          5,
+          Math.min(100, catWeight + 60 + emergencyBonus + elevationBonus - distPenalty)
+        ).toFixed(1)
       );
       return { ...hub, relevanceScore };
     })
     .sort((a, b) => b.relevanceScore - a.relevanceScore);
 }
 
-/** Builds a clean 3-point Leaflet route corridor polyline with synchronized distance/ETA. */
+/** Builds a clean corridor fallback polyline with synchronized straight/road/ETA figures. */
 export function buildRouteLine(
   hub: EmergencyHub,
   incident: Coordinates
 ): RouteLine {
-  const straightKm = computeHaversineKm(
-    hub.lat,
-    hub.lon,
-    incident.lat,
-    incident.lon
-  );
+  const straightKm =
+    hub.straightKm ??
+    computeHaversineKm(hub.lat, hub.lon, incident.lat, incident.lon);
   const { roadKm, etaMin } = estimateRoadEtaMin(straightKm);
 
   const midLat = Number(
-    ((hub.lat + incident.lat) / 2 + (hub.lon - incident.lon) * 0.04).toFixed(6)
+    ((hub.lat + incident.lat) / 2 + (hub.lon - incident.lon) * 0.03).toFixed(6)
   );
   const midLon = Number(
-    ((hub.lon + incident.lon) / 2 - (hub.lat - incident.lat) * 0.04).toFixed(6)
+    ((hub.lon + incident.lon) / 2 - (hub.lat - incident.lat) * 0.03).toFixed(6)
   );
 
   return {
@@ -112,6 +142,7 @@ export function buildRouteLine(
     straightKm,
     roadKm,
     etaMin,
+    routingSource: 'Estimated Corridor',
     coordinates: [
       [hub.lat, hub.lon],
       [midLat, midLon],

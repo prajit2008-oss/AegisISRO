@@ -302,6 +302,34 @@ export async function processMediaFile(file: File): Promise<{
   return { kind: valid.kind, frames, totalBytes, avgMotionScore };
 }
 
+/** Ensures normalized [ymin, xmin, ymax, xmax] coordinates stay ordered and inside 0..1000. */
+export function sanitizeBoundingBox(
+  box: [number, number, number, number]
+): [number, number, number, number] {
+  const clamp = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
+  const y1 = clamp(box[0]);
+  const x1 = clamp(box[1]);
+  const y2 = clamp(box[2]);
+  const x2 = clamp(box[3]);
+  const ymin = Math.min(y1, y2);
+  const xmin = Math.min(x1, x2);
+  const ymax = Math.max(ymin + 4, Math.max(y1, y2));
+  const xmax = Math.max(xmin + 4, Math.max(x1, x2));
+  return [ymin, xmin, Math.min(1000, ymax), Math.min(1000, xmax)];
+}
+
+/** Computes fraction of frame area covered by detected hazard bounding boxes (0..100). */
+export function computeHazardBoxAreaPct(detections: DetectionBox[]): number {
+  const hazardBoxes = detections.filter((d) => d.category === 'hazard');
+  if (hazardBoxes.length === 0) return 0;
+  let totalArea = 0;
+  for (const box of hazardBoxes) {
+    const [ymin, xmin, ymax, xmax] = sanitizeBoundingBox(box.box_2d);
+    totalArea += ((ymax - ymin) * (xmax - xmin)) / 1_000_000;
+  }
+  return Math.min(100, Math.round((totalArea / hazardBoxes.length) * 100));
+}
+
 /**
  * Renders normalized [ymin, xmin, ymax, xmax] bounding boxes cleanly onto a canvas
  * or produces an annotated JPEG data URL for PDF embedding.
@@ -310,18 +338,29 @@ export function drawBoxesOnContext(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  boxes: DetectionBox[]
+  boxes: DetectionBox[],
+  highlightedId?: string | null
 ): void {
   for (const det of boxes) {
-    const [ymin, xmin, ymax, xmax] = det.box_2d;
+    const [ymin, xmin, ymax, xmax] = sanitizeBoundingBox(det.box_2d);
     const x = (xmin / 1000) * width;
     const y = (ymin / 1000) * height;
     const w = Math.max(4, ((xmax - xmin) / 1000) * width);
     const h = Math.max(4, ((ymax - ymin) / 1000) * height);
     const color = CATEGORY_COLORS[det.category] ?? '#0284c7';
+    const isHighlighted = highlightedId === det.id;
 
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(2, Math.round(width / 260));
+    if (isHighlighted) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.16)';
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = isHighlighted ? '#0284c7' : color;
+    ctx.lineWidth = isHighlighted
+      ? Math.max(3, Math.round(width / 160))
+      : Math.max(2, Math.round(width / 260));
     ctx.strokeRect(x, y, w, h);
 
     const tag = `${det.label.toUpperCase()} ${det.confidencePct}%`;
@@ -330,7 +369,7 @@ export function drawBoxesOnContext(
     const textW = ctx.measureText(tag).width + 10;
     const badgeY = y > fontSize + 8 ? y - fontSize - 6 : y + 2;
 
-    ctx.fillStyle = color;
+    ctx.fillStyle = isHighlighted ? '#0284c7' : color;
     ctx.fillRect(x, badgeY, textW, fontSize + 5);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(tag, x + 5, badgeY + fontSize);

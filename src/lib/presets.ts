@@ -182,10 +182,13 @@ export function getBaselineHubsForCoords(
     const { roadKm, etaMin } = estimateRoadEtaMin(straightKm);
     return {
       ...seed,
+      straightKm,
       distanceKm: roadKm,
       etaMin,
       relevanceScore: 50,
       source: 'Verified Baseline Directory',
+      routingSource: 'Estimated Corridor',
+      emergencyServices: seed.category === 'hospital' || seed.category === 'fire_station',
     };
   });
 
