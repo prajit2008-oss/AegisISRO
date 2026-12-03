@@ -78,7 +78,7 @@ describe('Command Center Defaults & Engine Summary Helpers', () => {
       orchestratorModel: 'gemini-3.8-flash',
     });
     expect(noKey.isGemini).toBe(false);
-    expect(noKey.label).toContain('Deterministic Spatial Fallback Ready');
+    expect(noKey.label).toBe('Offline Spatial Engine Ready');
 
     const ready = summarizeEngineState(null, {
       geminiConfigured: true,
@@ -87,7 +87,7 @@ describe('Command Center Defaults & Engine Summary Helpers', () => {
       orchestratorModel: 'gemini-3.8-flash',
     });
     expect(ready.isGemini).toBe(true);
-    expect(ready.label).toContain('Live Google Gemini Ready');
+    expect(ready.label).toContain('Gemini AI Ready');
 
     const baseDispatch: MicroAgentStepResult<EmergencyResponsePlan> = {
       agent: 'dispatch',
@@ -111,7 +111,7 @@ describe('Command Center Defaults & Engine Summary Helpers', () => {
 
     const liveRes = summarizeEngineState(mockPipeline, null);
     expect(liveRes.isGemini).toBe(true);
-    expect(liveRes.label).toContain('gemini-3.8-flash • 420ms');
+    expect(liveRes.label).toBe('Gemini AI Active (420ms)');
 
     const fbPipeline = {
       dispatch: {
@@ -122,7 +122,7 @@ describe('Command Center Defaults & Engine Summary Helpers', () => {
     } as unknown as PipelineExecutionResult;
     const fbRes = summarizeEngineState(fbPipeline, null);
     expect(fbRes.isGemini).toBe(false);
-    expect(fbRes.label).toContain('Quota exhausted');
+    expect(fbRes.label).toBe('Spatial Backup Active (420ms)');
   });
 });
 

@@ -56,6 +56,20 @@ describe('Security Validation & Rate Limiting', () => {
     });
     expect(valid.ok).toBe(true);
 
+    const mp4EmptyMime = validateUploadedFileMeta({
+      type: '',
+      size: 2_000_000,
+      name: 'uav_flood.mp4',
+    });
+    expect(mp4EmptyMime.ok).toBe(true);
+
+    const badExt = validateUploadedFileMeta({
+      type: '',
+      size: 2048,
+      name: 'payload.exe',
+    });
+    expect(badExt.ok).toBe(false);
+
     const validBase64 = validateBase64ImageSize('data:image/jpeg;base64,/9j/4AAQ');
     expect(validBase64.ok).toBe(true);
 

@@ -6,9 +6,9 @@ import {
   Camera,
   Cpu,
   Download,
-  FileJson,
-  FileSpreadsheet,
+  FileText,
   Play,
+  RotateCcw,
   Square,
   Upload,
   Video,
@@ -21,11 +21,7 @@ import {
   EDGE_CANVAS_HEIGHT,
   EDGE_CANVAS_WIDTH,
 } from '@/lib/edgeDetectionHelpers';
-import {
-  buildCsvReport,
-  buildGeoJsonFeatureCollection,
-  triggerBrowserDownload,
-} from '@/lib/exports';
+import { triggerBrowserDownload } from '@/lib/exports';
 import { DEFAULT_CAMERA_INTRINSICS } from '@/lib/georeferencing';
 import type {
   CameraIntrinsics,
@@ -35,6 +31,7 @@ import type {
 } from '@/types/aegis';
 
 interface EdgeVisionPanelProps {
+  isActive: boolean;
   gisContext: VerifiedGISContext;
   uavTelemetry: UAVTelemetry;
   onChangeTelemetry: (next: UAVTelemetry) => void;
@@ -45,14 +42,16 @@ interface EdgeVisionPanelProps {
     mimeType: 'image/jpeg' | undefined
   ) => void;
   onFocusMapLocation: (lat: number, lon: number, label: string) => void;
+  onDownloadPdfReport: () => void;
   onActionFeedback?: (message: string) => void;
 }
 
 /**
- * Real-time browser Edge AI object detection, pinhole georeferencing,
- * `.webm` annotated video recorder, and RFC 7946/4180 GIS exporter.
+ * Drone & Aerial Video Analysis view supporting real video/image uploads (<= 25 MB),
+ * on-device MediaPipe detection, GPS coordinate projection, and PDF Mission Reports.
  */
 export default function EdgeVisionPanel({
+  isActive,
   gisContext,
   uavTelemetry,
   onChangeTelemetry,
@@ -60,6 +59,7 @@ export default function EdgeVisionPanel({
   onUpdateDetections,
   onCaptureFrameForAgent,
   onFocusMapLocation,
+  onDownloadPdfReport,
   onActionFeedback,
 }: EdgeVisionPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,7 +80,16 @@ export default function EdgeVisionPanel({
   const { detectorRef, modelReady, delegateStatus, modelWarning } =
     useMediaPipeDetector();
 
-  const { fps, inferenceMs, handleFileUpload } = useEdgeVideoLoop({
+  const {
+    fps,
+    inferenceMs,
+    uploadedKind,
+    videoPlaying,
+    toggleVideoPlay,
+    clearUpload,
+    handleFileUpload,
+  } = useEdgeVideoLoop({
+    isActive,
     canvasRef,
     videoRef,
     detectorRef,
@@ -101,6 +110,14 @@ export default function EdgeVisionPanel({
     onUploadError: setUploadError,
   });
 
+  const handleSwitchToDemo = () => {
+    clearUpload();
+    setUploadedFileName(null);
+    setUploadError(null);
+    setInputMode('harness');
+    setHarnessRunning(true);
+  };
+
   const toggleRecording = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -112,7 +129,7 @@ export default function EdgeVisionPanel({
     }
 
     if (typeof MediaRecorder === 'undefined') {
-      setUploadError('MediaRecorder API is not supported in this browser.');
+      setUploadError('Video recording is not supported in this browser.');
       return;
     }
 
@@ -130,98 +147,68 @@ export default function EdgeVisionPanel({
       const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
       const url = URL.createObjectURL(blob);
       setRecordedBlobUrl(url);
-      const filename = `aegis-isro-annotated-uav-${gisContext.scenarioId}.webm`;
+      const filename = `aegis-isro-drone-${gisContext.scenarioId}.webm`;
       triggerBrowserDownload(blob, filename, 'video/webm');
-      onActionFeedback?.(`Saved annotated UAV video: ${filename}`);
+      onActionFeedback?.(`Saved annotated drone clip: ${filename}`);
     };
 
     mediaRecorderRef.current = recorder;
     recorder.start();
     setIsRecording(true);
-    onActionFeedback?.('Recording annotated UAV feed (.webm)...');
+    onActionFeedback?.('Recording annotated drone feed...');
   };
 
-  const handleExportGeoJson = () => {
-    const fc = buildGeoJsonFeatureCollection(detections);
-    const filename = `aegis-isro-detections-${gisContext.scenarioId}.geojson`;
-    triggerBrowserDownload(
-      JSON.stringify(fc, null, 2),
-      filename,
-      'application/geo+json'
-    );
-    onActionFeedback?.(
-      `Exported ${detections.length} detection(s) to RFC 7946 GeoJSON (${filename}).`
-    );
-  };
-
-  const handleExportCsv = () => {
-    const csv = buildCsvReport(detections);
-    const filename = `aegis-isro-detections-${gisContext.scenarioId}.csv`;
-    triggerBrowserDownload(csv, filename, 'text/csv;charset=utf-8');
-    onActionFeedback?.(
-      `Exported ${detections.length} detection(s) to RFC 4180 CSV (${filename}).`
-    );
-  };
+  const isPlayingActive =
+    inputMode === 'harness' ? harnessRunning : videoPlaying;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-base font-semibold text-slate-100">
-          Edge UAV Computer Vision &amp; 3D Pinhole Georeferencing
-        </h2>
-        <p className="text-xs text-slate-300">
-          On-device MediaPipe EfficientDet-Lite0 inference with real-time WGS84
-          projection and annotated video/GIS exports.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4">
+    <div className="space-y-4">
+      {/* Unified Media Control Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-slate-900/90 p-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setInputMode('harness');
-              setHarnessRunning(true);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-              inputMode === 'harness'
-                ? 'bg-cyan-500 text-slate-950'
-                : 'border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-            }`}
-          >
-            <Video className="h-4 w-4" aria-hidden="true" />
-            Edge Pipeline Test Harness
-          </button>
-
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700">
-            <Upload className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-            <span>Upload Real UAV Image / Video (&le; 25 MB)</span>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-cyan-400">
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>Upload Drone Video / Image (&le; 25 MB)</span>
             <input
               type="file"
-              aria-label="Upload real UAV image or video up to 25 MB"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+              aria-label="Upload drone video or image up to 25 MB"
+              accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,.mp4,.webm,.mov,.jpg,.jpeg,.png,.webp"
               onChange={handleFileUpload}
               className="sr-only"
             />
           </label>
 
-          {inputMode === 'harness' && (
+          <button
+            type="button"
+            onClick={
+              inputMode === 'harness'
+                ? () => setHarnessRunning((v) => !v)
+                : toggleVideoPlay
+            }
+            disabled={inputMode === 'upload' && uploadedKind === 'image'}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-40"
+          >
+            {isPlayingActive ? (
+              <>
+                <Square className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                Pause
+              </>
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                Play
+              </>
+            )}
+          </button>
+
+          {inputMode === 'upload' && (
             <button
               type="button"
-              onClick={() => setHarnessRunning((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              onClick={handleSwitchToDemo}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
-              {harnessRunning ? (
-                <>
-                  <Square className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                  Pause Feed
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                  Resume Feed
-                </>
-              )}
+              <RotateCcw className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              Back to Demo Feed
             </button>
           )}
         </div>
@@ -231,31 +218,39 @@ export default function EdgeVisionPanel({
             <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
             {delegateStatus}
           </span>
-          <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono text-cyan-300">
-            {fps.toFixed(1)} FPS &bull; {inferenceMs.toFixed(1)} ms
+          <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 font-mono tabular-nums text-cyan-300">
+            {fps.toFixed(1)} FPS &bull; {inferenceMs.toFixed(0)} ms
           </span>
         </div>
       </div>
 
-      {inputMode === 'harness' && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
-        >
-          <span>
-            <strong>Edge Pipeline Test Harness</strong> (Upload Real UAV Media
-            to Override) &mdash; Synchronized with{' '}
-            <strong>{gisContext.name}</strong> GNSS coordinates for live
-            bounding-box tracking, pinhole georeferencing, and `.webm` export.
-          </span>
-          {modelWarning && (
-            <span className="inline-flex items-center gap-1 text-amber-300">
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              {modelWarning}
-            </span>
+      {/* Clear Active Source Banner */}
+      <div
+        role="status"
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+          inputMode === 'upload'
+            ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-100'
+            : 'border-slate-700 bg-slate-900/70 text-slate-300'
+        }`}
+      >
+        <span className="inline-flex items-center gap-2">
+          <Video className="h-4 w-4 text-cyan-400 shrink-0" aria-hidden="true" />
+          {inputMode === 'upload' ? (
+            <>
+              Active Feed: <strong>{uploadedFileName}</strong> ({uploadedKind ?? 'media'})
+            </>
+          ) : (
+            <>
+              Showing <strong>Aerial Demo Simulation</strong> for {gisContext.name}. Upload your own MP4/WebM or photo above for live detection.
+            </>
           )}
-        </div>
-      )}
+        </span>
+        {modelWarning && (
+          <span className="text-[11px] text-amber-300">
+            Offline AI fallback active (browser model CDN unreachable)
+          </span>
+        )}
+      </div>
 
       {uploadError && (
         <div
@@ -269,18 +264,24 @@ export default function EdgeVisionPanel({
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-8">
-          <div className="overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+          <div className="overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950">
             <canvas
               ref={canvasRef}
               width={EDGE_CANVAS_WIDTH}
               height={EDGE_CANVAS_HEIGHT}
-              className="aspect-video w-full object-contain"
-              aria-label="Annotated UAV edge object detection video canvas"
+              className="block aspect-video w-full object-contain"
+              aria-label="Annotated drone object detection video canvas"
             />
-            <video ref={videoRef} className="hidden" playsInline />
+            <video
+              ref={videoRef}
+              className="pointer-events-none fixed -top-[9999px] h-px w-px opacity-0"
+              muted
+              playsInline
+              loop
+            />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-900/90 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-slate-900/90 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -288,50 +289,33 @@ export default function EdgeVisionPanel({
                 className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                   isRecording
                     ? 'bg-red-600 text-white hover:bg-red-500'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                    : 'border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
                 }`}
               >
-                <Camera className="h-4 w-4" aria-hidden="true" />
-                {isRecording
-                  ? 'Stop & Save Annotated .webm'
-                  : 'Record Annotated Video (.webm)'}
+                <Camera className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                {isRecording ? 'Stop & Save Clip (.webm)' : 'Record Annotated Video'}
               </button>
 
               {recordedBlobUrl && (
                 <a
                   href={recordedBlobUrl}
-                  download={`aegis-isro-annotated-uav-${gisContext.scenarioId}.webm`}
+                  download={`aegis-isro-drone-${gisContext.scenarioId}.webm`}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-500/20"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Re-download Last .webm
+                  Save Last Clip
                 </a>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleExportGeoJson}
-                disabled={detections.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-40"
-              >
-                <FileJson className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-                Export GeoJSON
-              </button>
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                disabled={detections.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700 disabled:opacity-40"
-              >
-                <FileSpreadsheet
-                  className="h-4 w-4 text-emerald-400"
-                  aria-hidden="true"
-                />
-                Export CSV
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onDownloadPdfReport}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-500"
+            >
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              Download PDF Report
+            </button>
           </div>
         </div>
 

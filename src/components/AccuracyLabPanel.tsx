@@ -17,8 +17,8 @@ interface AccuracyLabPanelProps {
 }
 
 /**
- * Interactive georeferencing accuracy benchmark panel testing <= 10m MPE
- * target under configurable UAV altitude, gimbal pitch, GNSS noise, and IMU drift.
+ * Clean GPS accuracy verifier confirming drone-spotted coordinates align with real
+ * OpenStreetMap landmarks within the <= 10.0m threshold, paired with ISRO DMSP roles.
  */
 export default function AccuracyLabPanel({
   gisContext,
@@ -60,17 +60,17 @@ export default function AccuracyLabPanel({
 
   const kpiCards = [
     {
-      label: 'Mean Positional Error (MPE)',
+      label: 'Mean Positional Error',
       value: `${benchmark.mpe_m.toFixed(2)} m`,
       colorClass: 'text-cyan-300',
     },
     {
-      label: 'RMSE',
+      label: 'RMSE Error',
       value: `${benchmark.rmse_m.toFixed(2)} m`,
       colorClass: 'text-slate-100',
     },
     {
-      label: 'CE95 (95th Percentile)',
+      label: '95% Accuracy Radius',
       value: `${benchmark.ce95_m.toFixed(2)} m`,
       colorClass: 'text-slate-100',
     },
@@ -84,7 +84,7 @@ export default function AccuracyLabPanel({
   const telemetrySliders = [
     {
       id: 'lab-alt',
-      label: 'Altitude AGL',
+      label: 'Drone Height',
       displayValue: `${altAGL} m`,
       min: 30,
       max: 150,
@@ -95,7 +95,7 @@ export default function AccuracyLabPanel({
     },
     {
       id: 'lab-pitch',
-      label: 'Gimbal Pitch',
+      label: 'Camera Tilt',
       displayValue: `${pitchDeg}°`,
       min: -90,
       max: -30,
@@ -106,7 +106,7 @@ export default function AccuracyLabPanel({
     },
     {
       id: 'lab-gnss',
-      label: 'GNSS Error (±m)',
+      label: 'GPS Signal Noise (±m)',
       displayValue: `${gnssNoiseM} m`,
       min: 0.2,
       max: 14,
@@ -117,7 +117,7 @@ export default function AccuracyLabPanel({
     },
     {
       id: 'lab-gimbal',
-      label: 'IMU Gimbal Drift (±°)',
+      label: 'Camera Drift (±°)',
       displayValue: `${gimbalDriftDeg}°`,
       min: 0.1,
       max: 8,
@@ -129,22 +129,20 @@ export default function AccuracyLabPanel({
   ];
 
   return (
-    <div className="space-y-6">
-      <section className="space-y-4 rounded-xl border border-slate-700 bg-slate-900/90 p-4">
+    <div className="space-y-5">
+      <section className="space-y-4 rounded-xl border border-slate-700/80 bg-slate-900/90 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-100">
-              Georeferencing Accuracy Evaluation Lab (Target: MPE &le; 10.0 m)
+              GPS Pin Accuracy Verification (Target &le; 10.0 m)
             </h2>
             <p className="text-xs text-slate-400">
-              Evaluates 3D pinhole projection accuracy across{' '}
-              {benchmark.gcpCount} Ground Control Points anchored to verified
-              OpenStreetMap landmarks in {gisContext.name}.
+              Compares projected drone camera coordinates against {benchmark.gcpCount} real OpenStreetMap landmarks in {gisContext.name}.
             </p>
           </div>
 
           <div
-            className={`severity-badge inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-bold ${
+            className={`severity-badge inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-bold tabular-nums ${
               benchmark.meetsTarget10m
                 ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
                 : 'border-red-500/60 bg-red-500/15 text-red-300'
@@ -157,8 +155,8 @@ export default function AccuracyLabPanel({
             )}
             <span>
               {benchmark.meetsTarget10m
-                ? `PASS — MPE ${benchmark.mpe_m} m <= 10.0 m Target`
-                : `FAIL — MPE ${benchmark.mpe_m} m > 10.0 m Target`}
+                ? `PASS (${benchmark.mpe_m.toFixed(2)} m <= 10.0 m)`
+                : `EXCEEDS LIMIT (${benchmark.mpe_m.toFixed(2)} m > 10.0 m)`}
             </span>
           </div>
         </div>
@@ -167,19 +165,19 @@ export default function AccuracyLabPanel({
           {kpiCards.map((card) => (
             <div
               key={card.label}
-              className="tactical-card rounded-lg border border-slate-700 bg-slate-950/80 p-3"
+              className="tactical-card rounded-lg border border-slate-700/80 bg-slate-950/80 p-3"
             >
               <div className="text-[11px] uppercase tracking-wider text-slate-400">
                 {card.label}
               </div>
-              <div className={`mt-1 font-mono text-2xl font-bold ${card.colorClass}`}>
+              <div className={`mt-1 font-mono text-2xl font-bold tabular-nums ${card.colorClass}`}>
                 {card.value}
               </div>
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-700 bg-slate-950/70 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-700/80 bg-slate-950/70 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
           {telemetrySliders.map((slider) => (
             <div key={slider.id}>
               <label
@@ -187,7 +185,7 @@ export default function AccuracyLabPanel({
                 className="flex justify-between text-slate-200"
               >
                 <span>{slider.label}</span>
-                <span className="font-mono text-cyan-300">
+                <span className="font-mono tabular-nums text-cyan-300">
                   {slider.displayValue}
                 </span>
               </label>
@@ -200,7 +198,7 @@ export default function AccuracyLabPanel({
                 value={slider.value}
                 aria-valuetext={slider.valuetext}
                 onChange={(e) => slider.onChange(Number(e.target.value))}
-                className="mt-1 w-full accent-cyan-400"
+                className="mt-1.5 w-full accent-cyan-400"
               />
             </div>
           ))}

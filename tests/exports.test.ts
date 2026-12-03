@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { createInitialGisContext } from '@/lib/commandDefaults';
 import {
   buildCsvReport,
   buildGeoJsonFeatureCollection,
   escapeCsvField,
 } from '@/lib/exports';
+import { buildPdfMissionReport } from '@/lib/pdfReport';
+import { DEFAULT_RESOURCE_INVENTORY } from '@/lib/presets';
 import type { DetectionRecord } from '@/types/aegis';
 
 const SAMPLE_DETECTIONS: DetectionRecord[] = [
@@ -69,5 +72,22 @@ describe('RFC 7946 GeoJSON & RFC 4180 CSV Exports', () => {
     expect(lines[0]).toContain('timestamp');
     expect(lines[1]).toContain('"[270,162,28,40]"');
     expect(lines[2]).toContain('"car, ""stranded"""');
+  });
+
+  it('builds a valid PDF 1.4 mission report with situation context and detections', () => {
+    const gisContext = createInitialGisContext(0);
+    const pdfBytes = buildPdfMissionReport({
+      gisContext,
+      detections: SAMPLE_DETECTIONS,
+      routes: [],
+      inventory: DEFAULT_RESOURCE_INVENTORY,
+      pipeline: null,
+    });
+    const decoded = new TextDecoder().decode(pdfBytes);
+    expect(decoded.startsWith('%PDF-1.4')).toBe(true);
+    expect(decoded).toContain('AEGIS-ISRO MISSION SITUATION REPORT');
+    expect(decoded).toContain('Chennai Cyclone Michaung Urban Flood Basin');
+    expect(decoded).toContain('DET-001');
+    expect(decoded.trim().endsWith('%%EOF')).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Cpu, Ruler } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import type { GeoreferencingBenchmark } from '@/types/aegis';
 
 interface GcpBenchmarkTableProps {
@@ -10,146 +10,98 @@ interface GcpBenchmarkTableProps {
 }
 
 /**
- * Displays the per-GCP 10.0m positional error distribution bars, 3D collinearity
- * equations reference, Jetson Orin Nano parity block, and full GCP validation table.
+ * Displays per-landmark error bars, plain-English projection explanation,
+ * and a sticky-header landmark validation table.
  */
 export default function GcpBenchmarkTable({
   benchmark,
   maxChartScale,
 }: GcpBenchmarkTableProps) {
   return (
-    <>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <section className="rounded-xl border border-slate-700 bg-slate-900/90 p-4 lg:col-span-7">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-100">
-              GCP Positional Error Distribution (10.0 m Threshold)
-            </h3>
-            <span className="text-[11px] text-slate-400">
-              Dashed line = 10.0 m target ceiling
-            </span>
-          </div>
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <section className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-4 lg:col-span-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-100">
+            Error per Landmark (10m Limit)
+          </h3>
+          <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
+            <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+            Dashed line = 10.0m
+          </span>
+        </div>
 
-          <div className="relative space-y-2">
-            <div
-              className="pointer-events-none absolute top-0 bottom-0 border-l-2 border-dashed border-amber-400/70"
-              style={{
-                left: `calc(90px + (100% - 140px) * ${Math.min(
-                  1,
-                  10 / maxChartScale
-                )})`,
-              }}
-              aria-hidden="true"
-            />
+        <div className="relative space-y-2 pt-1">
+          <div
+            className="pointer-events-none absolute top-0 bottom-0 border-l-2 border-dashed border-amber-400/70"
+            style={{
+              left: `calc(76px + (100% - 126px) * ${Math.min(
+                1,
+                10 / maxChartScale
+              )})`,
+            }}
+            aria-hidden="true"
+          />
 
-            {benchmark.results.map((r) => {
-              const pct = Math.min(100, (r.error_m / maxChartScale) * 100);
-              return (
-                <div
-                  key={r.gcp_id}
-                  className="flex items-center gap-2 text-xs"
-                >
-                  <span className="w-20 shrink-0 font-mono text-slate-300">
-                    {r.gcp_id}
-                  </span>
-                  <div className="h-4 flex-1 overflow-hidden rounded bg-slate-800">
-                    <div
-                      className={`h-full rounded ${
-                        r.meets_10m_target ? 'bg-emerald-500' : 'bg-red-500'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <span className="w-14 shrink-0 text-right font-mono text-slate-200">
-                    {r.error_m.toFixed(2)}m
-                  </span>
+          {benchmark.results.map((r) => {
+            const pct = Math.min(100, (r.error_m / maxChartScale) * 100);
+            return (
+              <div key={r.gcp_id} className="flex items-center gap-2 text-xs">
+                <span className="w-16 shrink-0 font-mono text-slate-300">
+                  {r.gcp_id}
+                </span>
+                <div className="h-4 flex-1 overflow-hidden rounded bg-slate-800">
+                  <div
+                    className={`h-full rounded ${
+                      r.meets_10m_target ? 'bg-emerald-500' : 'bg-red-500'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
                 </div>
-              );
-            })}
-          </div>
-        </section>
+                <span className="w-12 shrink-0 text-right font-mono tabular-nums text-slate-200">
+                  {r.error_m.toFixed(1)}m
+                </span>
+              </div>
+            );
+          })}
+        </div>
 
-        <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4 lg:col-span-5">
-          <div className="flex items-center gap-2">
-            <Ruler className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold text-slate-100">
-              3D Pinhole &amp; Ray-Ground Equations
-            </h3>
-          </div>
-          <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-slate-300">
-            <div>
-              <span className="text-cyan-300">1. Undistorted Cam Ray:</span>
-              <br />
-              x_n = (u - cx)/fx, y_n = (v - cy)/fy
-              <br />
-              d_cam = [x_n/(1+k1·r²), y_n/(1+k1·r²), 1]^T
-            </div>
-            <div>
-              <span className="text-cyan-300">2. 3D Gimbal Rotation:</span>
-              <br />
-              d_enu = R_U(yaw) · R_E(pitch) · B_0 · R_roll(roll) · d_cam
-            </div>
-            <div>
-              <span className="text-cyan-300">3. Ground Intersection:</span>
-              <br />
-              t = -alt_AGL / d_U (requires d_U &lt; -1e-4)
-              <br />
-              &Delta;E = t·d_E, &Delta;N = t·d_N &rarr; WGS84 (lat, lon)
-            </div>
-          </div>
+        <p className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 text-xs text-slate-300">
+          Every camera bounding box is undistorted, rotated by live drone yaw/pitch/roll angles, and intersected with the ground plane so rescue crews navigate to exact real-world coordinates.
+        </p>
+      </section>
 
-          <div className="space-y-1.5 rounded-lg border border-slate-700 bg-slate-950/70 p-3 text-xs">
-            <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
-              <Cpu className="h-4 w-4" aria-hidden="true" />
-              Embedded GPU Reference: NVIDIA Jetson Orin Nano
-            </div>
-            <p className="text-slate-300">
-              Standalone edge script{' '}
-              <code className="text-cyan-300">edge/jetson_uav_pipeline.py</code>{' '}
-              mirrors this exact projection matrix using ONNX Runtime /
-              TensorRT FP16 / MediaPipe Tasks for &lt; 25 ms/frame onboard UAV
-              processing and RFC 7946 GeoJSON / CSV logging.
-            </p>
-          </div>
-        </section>
-      </div>
-
-      <section className="rounded-xl border border-slate-700 bg-slate-900/90 p-4">
-        <h3 className="mb-3 text-sm font-semibold text-slate-100">
-          Ground Control Point (GCP) Validation Table
+      <section className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-4 lg:col-span-7 space-y-3">
+        <h3 id="gcp-table-heading" className="text-sm font-semibold text-slate-100">
+          Landmark Coordinate Check ({benchmark.results.length} Checkpoints)
         </h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <caption className="visually-hidden">
-              Ground Control Point positional accuracy benchmark results
-            </caption>
-            <thead>
-              <tr className="border-b border-slate-700 text-slate-300">
-                <th scope="col" className="py-2 pr-3">GCP ID</th>
-                <th scope="col" className="py-2 pr-3">Verified OSM Landmark</th>
-                <th scope="col" className="py-2 pr-3">Actual WGS84</th>
-                <th scope="col" className="py-2 pr-3">Estimated WGS84</th>
-                <th scope="col" className="py-2 pr-3">Error (m)</th>
-                <th scope="col" className="py-2">10m Target</th>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="gcp-table-heading"
+          className="max-h-[340px] overflow-auto rounded-lg border border-slate-800"
+        >
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300">
+              <tr className="border-b border-slate-700">
+                <th scope="col" className="px-3 py-2">ID</th>
+                <th scope="col" className="px-3 py-2">Real Landmark</th>
+                <th scope="col" className="px-3 py-2">Actual GPS</th>
+                <th scope="col" className="px-3 py-2">Error</th>
+                <th scope="col" className="px-3 py-2">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 text-slate-200">
+            <tbody className="divide-y divide-slate-800 text-slate-200 tabular-nums">
               {benchmark.results.map((r) => (
                 <tr key={r.gcp_id} className="hover:bg-slate-800/50">
-                  <td className="py-2 pr-3 font-mono text-cyan-300">
-                    {r.gcp_id}
+                  <td className="px-3 py-2 font-mono text-cyan-300">{r.gcp_id}</td>
+                  <td className="px-3 py-2 max-w-[200px] truncate">{r.label}</td>
+                  <td className="px-3 py-2 font-mono text-slate-400">
+                    {r.actual_lat.toFixed(4)}, {r.actual_lon.toFixed(4)}
                   </td>
-                  <td className="py-2 pr-3">{r.label}</td>
-                  <td className="py-2 pr-3 font-mono">
-                    {r.actual_lat.toFixed(6)}, {r.actual_lon.toFixed(6)}
-                  </td>
-                  <td className="py-2 pr-3 font-mono">
-                    {r.estimated_lat.toFixed(6)}, {r.estimated_lon.toFixed(6)}
-                  </td>
-                  <td className="py-2 pr-3 font-mono">{r.error_m.toFixed(2)}</td>
-                  <td className="py-2">
+                  <td className="px-3 py-2 font-mono">{r.error_m.toFixed(2)} m</td>
+                  <td className="px-3 py-2">
                     <span
-                      className={`severity-badge inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                      className={`severity-badge inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                         r.meets_10m_target
                           ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                           : 'border-red-500/40 bg-red-500/10 text-red-300'
@@ -164,6 +116,6 @@ export default function GcpBenchmarkTable({
           </table>
         </div>
       </section>
-    </>
+    </div>
   );
 }

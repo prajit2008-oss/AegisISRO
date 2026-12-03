@@ -28,6 +28,8 @@ import {
   summarizeEngineState,
   type CommandHealthInfo,
 } from '@/lib/commandDefaults';
+import { triggerBrowserDownload } from '@/lib/exports';
+import { buildPdfMissionReport } from '@/lib/pdfReport';
 import {
   DEFAULT_RESOURCE_INVENTORY,
   SCENARIO_PRESETS,
@@ -46,8 +48,8 @@ import type {
 const DisasterMap = dynamic(() => import('@/components/DisasterMap'), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[480px] items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-xs text-slate-300">
-      Loading Interactive GIS Map &amp; NASA GIBS Satellite Layers...
+    <div className="flex h-[520px] items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-xs text-slate-300">
+      Loading Interactive Situation Map...
     </div>
   ),
 });
@@ -279,13 +281,22 @@ export default function AegisCommandCenter() {
     []
   );
 
+  const handleDownloadPdfReport = useCallback(() => {
+    const pdfBytes = buildPdfMissionReport({
+      gisContext,
+      detections,
+      routes,
+      inventory,
+      pipeline,
+    });
+    const filename = `aegis-isro-mission-report-${gisContext.scenarioId}.pdf`;
+    triggerBrowserDownload(pdfBytes, filename, 'application/pdf');
+    showActionFeedback(`Downloaded PDF Mission Report (${filename}).`);
+  }, [detections, gisContext, inventory, pipeline, routes, showActionFeedback]);
+
   const activeEngineSummary = useMemo(
     () => summarizeEngineState(pipeline, healthInfo),
     [pipeline, healthInfo]
-  );
-
-  const activePresetMeta = SCENARIO_PRESETS.find(
-    (p) => p.id === selectedPresetId
   );
 
   return (
@@ -306,6 +317,7 @@ export default function AegisCommandCenter() {
         loadingContext={loadingContext}
         runningAgent={runningAgent}
         onRunFullPipeline={handleRunFullPipeline}
+        onDownloadPdfReport={handleDownloadPdfReport}
         engineSummary={activeEngineSummary}
       />
 
@@ -345,7 +357,7 @@ export default function AegisCommandCenter() {
           id="panel-map"
           aria-labelledby="tab-map"
           hidden={activeTab !== 'map'}
-          className="space-y-5"
+          className="space-y-4"
         >
           <TelemetrySummaryGrid
             gisContext={gisContext}
@@ -353,7 +365,7 @@ export default function AegisCommandCenter() {
           />
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="space-y-3 lg:col-span-8">
+            <div className="lg:col-span-8">
               <DisasterMap
                 gisContext={gisContext}
                 detections={detections}
@@ -365,13 +377,6 @@ export default function AegisCommandCenter() {
                 focusTarget={focusTarget}
                 isVisible={activeTab === 'map'}
               />
-
-              {activePresetMeta && (
-                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-100">
-                  <strong>{activePresetMeta.name}:</strong>{' '}
-                  {activePresetMeta.isroSatelliteNote}
-                </div>
-              )}
             </div>
 
             <FacilityRouteSidebar
@@ -390,6 +395,7 @@ export default function AegisCommandCenter() {
           hidden={activeTab !== 'vision'}
         >
           <EdgeVisionPanel
+            isActive={activeTab === 'vision'}
             gisContext={gisContext}
             uavTelemetry={uavTelemetry}
             onChangeTelemetry={setUavTelemetry}
@@ -397,6 +403,7 @@ export default function AegisCommandCenter() {
             onUpdateDetections={setDetections}
             onCaptureFrameForAgent={handleCaptureFrame}
             onFocusMapLocation={handleFocusLocation}
+            onDownloadPdfReport={handleDownloadPdfReport}
             onActionFeedback={showActionFeedback}
           />
         </section>
@@ -415,6 +422,7 @@ export default function AegisCommandCenter() {
             onRunFullPipeline={handleRunFullPipeline}
             onRunSingleAgent={handleRunSingleAgent}
             onFocusMapLocation={handleFocusLocation}
+            onDownloadPdfReport={handleDownloadPdfReport}
           />
         </section>
 

@@ -150,15 +150,14 @@ export function summarizeEngineState(
     if (healthInfo && !healthInfo.geminiConfigured) {
       return {
         isGemini: false,
-        label:
-          'Deterministic Spatial Fallback Ready (Set GEMINI_API_KEY for Live Gemini)',
+        label: 'Offline Spatial Engine Ready',
       };
     }
     return {
       isGemini: true,
       label: healthInfo
-        ? `Live Google Gemini Ready (${healthInfo.microModel} / ${healthInfo.orchestratorModel})`
-        : 'Google Gemini 3.x Cascade Ready',
+        ? `Gemini AI Ready (${healthInfo.orchestratorModel})`
+        : 'Gemini AI Ready',
     };
   }
 
@@ -166,11 +165,11 @@ export function summarizeEngineState(
   if (dispatchStep.engine === 'Live Google Gemini') {
     return {
       isGemini: true,
-      label: `Engine: Live Google Gemini (${dispatchStep.modelUsed} • ${dispatchStep.latencyMs}ms)`,
+      label: `Gemini AI Active (${dispatchStep.latencyMs}ms)`,
     };
   }
   return {
     isGemini: false,
-    label: `Engine: Deterministic Spatial Fallback (Gemini Unavailable: ${dispatchStep.fallbackReason ?? 'Quota/Key'})`,
+    label: `Spatial Backup Active (${dispatchStep.latencyMs}ms)`,
   };
 }

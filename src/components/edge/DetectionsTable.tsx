@@ -16,65 +16,54 @@ interface DetectionsTableProps {
 }
 
 /**
- * Accessible tabular view of georeferenced UAV detections with click-to-fly map sync.
+ * Accessible sticky-header table displaying georeferenced aerial detections
+ * with direct fly-to map synchronization.
  */
 export default function DetectionsTable({
   detections,
   onFocusMapLocation,
 }: DetectionsTableProps) {
   return (
-    <section className="rounded-xl border border-slate-700 bg-slate-900/90 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-100">
-          Georeferenced Detection Records ({detections.length})
+    <section className="rounded-xl border border-slate-700/80 bg-slate-900/90 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="detections-table-heading" className="text-sm font-semibold text-slate-100">
+          Spotted Targets &amp; GPS Locations ({detections.length})
         </h3>
-        <span className="inline-flex items-center gap-1 text-xs text-emerald-300">
+        <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300">
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-          Click any row to fly the Command Map to exact WGS84 coordinates
+          Select Locate to center the Situation Map on that coordinate
         </span>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <caption className="visually-hidden">
-            Georeferenced UAV object detections with bounding boxes and WGS84
-            coordinates
-          </caption>
-          <thead>
-            <tr className="border-b border-slate-700 text-slate-300">
-              <th scope="col" className="py-2 pr-3">ID</th>
-              <th scope="col" className="py-2 pr-3">Class</th>
-              <th scope="col" className="py-2 pr-3">BBox (px)</th>
-              <th scope="col" className="py-2 pr-3">Latitude</th>
-              <th scope="col" className="py-2 pr-3">Longitude</th>
-              <th scope="col" className="py-2 pr-3">Conf.</th>
-              <th scope="col" className="py-2 pr-3">Severity</th>
-              <th scope="col" className="py-2 pr-3">Est. Error</th>
-              <th scope="col" className="py-2">Map</th>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby="detections-table-heading"
+        className="max-h-[320px] overflow-auto rounded-lg border border-slate-800"
+      >
+        <table className="w-full border-collapse text-left text-xs">
+          <thead className="sticky top-0 z-10 bg-slate-950 text-slate-300">
+            <tr className="border-b border-slate-700">
+              <th scope="col" className="px-3 py-2.5">Target</th>
+              <th scope="col" className="px-3 py-2.5">Risk Level</th>
+              <th scope="col" className="px-3 py-2.5">Confidence</th>
+              <th scope="col" className="px-3 py-2.5">GPS Coordinates</th>
+              <th scope="col" className="px-3 py-2.5">Accuracy</th>
+              <th scope="col" className="px-3 py-2.5 text-right">Map Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800 text-slate-200">
+          <tbody className="divide-y divide-slate-800 text-slate-200 tabular-nums">
             {detections.map((det) => (
-              <tr key={det.id} className="hover:bg-slate-800/60">
-                <td className="py-2 pr-3 font-mono text-cyan-300">{det.id}</td>
-                <td className="py-2 pr-3 uppercase font-semibold">
-                  {det.object_class}
+              <tr key={det.id} className="hover:bg-slate-800/50">
+                <td className="px-3 py-2.5">
+                  <span className="font-mono text-cyan-300">{det.id}</span>
+                  <span className="ml-2 font-semibold capitalize text-slate-100">
+                    {det.object_class}
+                  </span>
                 </td>
-                <td className="py-2 pr-3 font-mono">
-                  [{det.bbox_px.join(', ')}]
-                </td>
-                <td className="py-2 pr-3 font-mono">
-                  {det.latitude.toFixed(6)}
-                </td>
-                <td className="py-2 pr-3 font-mono">
-                  {det.longitude.toFixed(6)}
-                </td>
-                <td className="py-2 pr-3 font-mono">
-                  {(det.confidence * 100).toFixed(0)}%
-                </td>
-                <td className="py-2 pr-3">
+                <td className="px-3 py-2.5">
                   <span
-                    className={`severity-badge inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                    className={`severity-badge inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
                       det.damage_severity === 'Critical'
                         ? 'border-red-500/50 bg-red-500/15 text-red-200'
                         : det.damage_severity === 'Severe'
@@ -92,13 +81,19 @@ export default function DetectionsTable({
                     {det.damage_severity}
                   </span>
                 </td>
-                <td className="py-2 pr-3 font-mono text-emerald-300">
-                  {det.positional_error_m.toFixed(2)} m
+                <td className="px-3 py-2.5 font-mono">
+                  {(det.confidence * 100).toFixed(0)}%
                 </td>
-                <td className="py-2">
+                <td className="px-3 py-2.5 font-mono text-slate-300">
+                  {det.latitude.toFixed(5)}&deg;N, {det.longitude.toFixed(5)}&deg;E
+                </td>
+                <td className="px-3 py-2.5 font-mono text-emerald-300">
+                  &plusmn;{det.positional_error_m.toFixed(1)} m
+                </td>
+                <td className="px-3 py-2.5 text-right">
                   <button
                     type="button"
-                    aria-label={`Locate ${det.id} ${det.object_class} on Command Map`}
+                    aria-label={`Locate ${det.id} ${det.object_class} on Situation Map`}
                     onClick={() =>
                       onFocusMapLocation(
                         det.latitude,
@@ -106,7 +101,7 @@ export default function DetectionsTable({
                         `${det.id}: ${det.object_class}`
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] text-cyan-300 hover:bg-cyan-500/20"
+                    className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
                   >
                     <MapPin className="h-3 w-3" aria-hidden="true" />
                     Locate
@@ -116,9 +111,8 @@ export default function DetectionsTable({
             ))}
             {detections.length === 0 && (
               <tr>
-                <td colSpan={9} className="py-6 text-center text-slate-300">
-                  No detections captured yet. Start the Edge Pipeline Test
-                  Harness or upload UAV imagery.
+                <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                  No targets detected in the current frame. Try a clearer aerial photo/video or adjust camera tilt.
                 </td>
               </tr>
             )}

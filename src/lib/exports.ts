@@ -120,13 +120,22 @@ export function buildCsvReport(detections: DetectionRecord[]): string {
 }
 
 export function triggerBrowserDownload(
-  content: string | Blob,
+  content: string | Blob | Uint8Array,
   filename: string,
   mimeType: string
 ): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   const blob =
-    content instanceof Blob ? content : new Blob([content], { type: mimeType });
+    content instanceof Blob
+      ? content
+      : new Blob(
+          [
+            content instanceof Uint8Array
+              ? content.slice().buffer
+              : content,
+          ],
+          { type: mimeType }
+        );
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

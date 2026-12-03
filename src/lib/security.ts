@@ -6,6 +6,19 @@ export const ALLOWED_MEDIA_MIME_TYPES = new Set([
   'image/webp',
   'video/mp4',
   'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+]);
+
+const ALLOWED_MEDIA_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'mp4',
+  'webm',
+  'mov',
+  'm4v',
 ]);
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -99,17 +112,22 @@ export function validateBase64ImageSize(
 }
 
 /**
- * Validates client upload metadata against allowed media MIME types and <= 25 MB limit.
+ * Validates client upload metadata against allowed media MIME types (with safe
+ * extension fallback when browsers omit MIME type on `.mp4`/`.mov`) and <= 25 MB limit.
  */
 export function validateUploadedFileMeta(file: {
   type: string;
   size: number;
   name?: string;
 }): { ok: true } | { ok: false; error: string } {
-  if (!ALLOWED_MEDIA_MIME_TYPES.has(file.type)) {
+  const ext = file.name?.split('.').pop()?.toLowerCase() ?? '';
+  const hasAllowedMime = file.type.length > 0 && ALLOWED_MEDIA_MIME_TYPES.has(file.type);
+  const hasAllowedExt = file.type.length === 0 && ALLOWED_MEDIA_EXTENSIONS.has(ext);
+
+  if (!hasAllowedMime && !hasAllowedExt) {
     return {
       ok: false,
-      error: `Unsupported file MIME type "${file.type}". Allowed: image/jpeg, image/png, image/webp, video/mp4, video/webm.`,
+      error: `Unsupported file format "${file.type || ext || 'unknown'}". Allowed: MP4, WebM, MOV videos or JPG, PNG, WebP images.`,
     };
   }
   if (!Number.isFinite(file.size) || file.size <= 0) {

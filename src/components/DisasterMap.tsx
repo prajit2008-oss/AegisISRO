@@ -208,165 +208,166 @@ export default function DisasterMap({
   }, [focusTarget]);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-900/90 p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-            <Layers className="h-4 w-4 text-cyan-400" aria-hidden="true" />
-            Imagery Layer:
+    <div className="overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950">
+      {/* Compact Unified Map Controls Bar */}
+      <div className="border-b border-slate-800 bg-slate-900/95 px-3 py-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <Layers className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+              Imagery:
+            </span>
+            {(
+              [
+                ['esri', 'Esri Satellite'],
+                ['osm', 'Street Map'],
+                ['gibs-pre', `Pre (${gisContext.preDate})`],
+                ['gibs-post', `Post (${gisContext.postDate})`],
+                ['gibs-flood', 'Flood Bands 7-2-1'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                disabled={compareEnabled}
+                onClick={() => setBaseLayer(id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  !compareEnabled && baseLayer === id
+                    ? 'bg-cyan-500 font-semibold text-slate-950'
+                    : 'border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-100">
+              <input
+                type="checkbox"
+                checked={compareEnabled}
+                onChange={(e) => setCompareEnabled(e.target.checked)}
+                className="accent-cyan-400"
+              />
+              <span>Before / After Blend</span>
+            </label>
+            {compareEnabled && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="gibs-opacity-slider"
+                  className="text-xs text-slate-300 tabular-nums"
+                >
+                  {Math.round(postOpacity * 100)}%
+                </label>
+                <input
+                  id="gibs-opacity-slider"
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={postOpacity}
+                  aria-valuetext={`${Math.round(postOpacity * 100)} percent post-disaster imagery opacity`}
+                  onChange={(e) => setPostOpacity(Number(e.target.value))}
+                  className="w-24 accent-cyan-400"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <Eye className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            Layers:
           </span>
           {(
             [
-              ['esri', 'Esri High-Res'],
-              ['osm', 'OSM Streets'],
-              ['gibs-pre', `NASA Pre (${gisContext.preDate})`],
-              ['gibs-post', `NASA Post (${gisContext.postDate})`],
-              ['gibs-flood', 'NASA Flood/Moisture 7-2-1'],
+              ['detections', `Detections (${detections.length})`],
+              ['facilities', `Hubs (${gisContext.facilities.length})`],
+              ['floodExtent', 'Flood Extent'],
+              ['populationExposure', 'Population Ring'],
+              ['triageZones', `Priority (${priorityZones.length})`],
+              ['routes', `Routes (${routes.length})`],
             ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              disabled={compareEnabled}
-              onClick={() => setBaseLayer(id)}
-              className={`rounded px-2.5 py-1.5 text-xs font-medium transition ${
-                !compareEnabled && baseLayer === id
-                  ? 'bg-cyan-500 text-slate-950 font-semibold'
-                  : 'border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40'
-              }`}
+          ).map(([key, label]) => (
+            <label
+              key={key}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-800/70 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-800"
             >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100">
-            <input
-              type="checkbox"
-              checked={compareEnabled}
-              onChange={(e) => setCompareEnabled(e.target.checked)}
-              className="accent-cyan-400"
-            />
-            <span>Before / After NASA GIBS Blend</span>
-          </label>
-          {compareEnabled && (
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="gibs-opacity-slider"
-                className="text-xs text-slate-300"
-              >
-                Post Opacity: {Math.round(postOpacity * 100)}%
-              </label>
               <input
-                id="gibs-opacity-slider"
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={postOpacity}
-                aria-valuetext={`${Math.round(postOpacity * 100)} percent post-disaster imagery opacity`}
-                onChange={(e) => setPostOpacity(Number(e.target.value))}
-                className="w-28 accent-cyan-400"
+                type="checkbox"
+                checked={layersVisible[key]}
+                onChange={(e) =>
+                  setLayersVisible((prev) => ({
+                    ...prev,
+                    [key]: e.target.checked,
+                  }))
+                }
+                className="accent-cyan-400"
               />
-            </div>
-          )}
+              <span>{label}</span>
+            </label>
+          ))}
+
+          <button
+            type="button"
+            onClick={() =>
+              mapRef.current?.flyTo(
+                [gisContext.center.lat, gisContext.center.lon],
+                13
+              )
+            }
+            className="ml-auto inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+            aria-label="Re-center map on active disaster coordinates"
+          >
+            <Crosshair className="h-3 w-3" aria-hidden="true" />
+            Re-center
+          </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs">
-        <span className="inline-flex items-center gap-1 font-semibold text-slate-300 mr-1">
-          <Eye className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
-          Overlays:
-        </span>
-        {(
-          [
-            ['detections', `Detections (${detections.length})`],
-            ['facilities', `OSM Facilities (${gisContext.facilities.length})`],
-            ['floodExtent', 'SAR/DEM Flood Extent'],
-            ['populationExposure', 'Population Exposure'],
-            ['triageZones', `Priority Zones (${priorityZones.length})`],
-            ['routes', `OSRM Routes (${routes.length})`],
-          ] as const
-        ).map(([key, label]) => (
-          <label
-            key={key}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-slate-200"
-          >
-            <input
-              type="checkbox"
-              checked={layersVisible[key]}
-              onChange={(e) =>
-                setLayersVisible((prev) => ({
-                  ...prev,
-                  [key]: e.target.checked,
-                }))
-              }
-              className="accent-cyan-400"
-            />
-            <span>{label}</span>
-          </label>
-        ))}
-
-        <button
-          type="button"
-          onClick={() =>
-            mapRef.current?.flyTo(
-              [gisContext.center.lat, gisContext.center.lon],
-              13
-            )
-          }
-          className="ml-auto inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-cyan-300 hover:bg-cyan-500/20"
-          aria-label="Re-center map on active disaster coordinates"
-        >
-          <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-          Re-center
-        </button>
-      </div>
-
-      <div className="relative overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-        <div
-          ref={containerRef}
-          className="h-[480px] w-full"
-          role="region"
-          aria-label="Interactive Geospatial Disaster Map"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-[11px] text-slate-300">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Person
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Vehicle
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> Building
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{' '}
-              Hospital / Clear Route
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-orange-500" /> Fire /
-              Rescue
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" />{' '}
-              Modeled SAR/DEM Extent
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1 text-slate-300">
-            <Navigation className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-            NASA GIBS Zoom-Safe Upscaling Active (Native L9 → L18)
+      <div
+        ref={containerRef}
+        className="h-[520px] w-full"
+        role="region"
+        aria-label="Interactive Geospatial Disaster Map"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-[11px] text-slate-300">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Person
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Vehicle
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> Building
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{' '}
+            Hospital / Clear Road
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-orange-500" /> Fire &amp;
+            Rescue
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" />{' '}
+            Flood / Hazard Zone
           </span>
         </div>
-        <div className="visually-hidden">
-          Map contains {detections.length} georeferenced detections,{' '}
-          {gisContext.facilities.length} OpenStreetMap critical facilities,{' '}
-          {priorityZones.length} priority triage zones, and {routes.length}{' '}
-          access routes centered at {gisContext.center.lat.toFixed(4)} N,{' '}
-          {gisContext.center.lon.toFixed(4)} E.
-        </div>
+        <span className="inline-flex items-center gap-1 text-slate-400">
+          <Navigation className="h-3 w-3 text-cyan-400" aria-hidden="true" />
+          NASA GIBS • Esri • OpenStreetMap
+        </span>
+      </div>
+      <div className="visually-hidden">
+        Map contains {detections.length} georeferenced detections,{' '}
+        {gisContext.facilities.length} OpenStreetMap critical facilities,{' '}
+        {priorityZones.length} priority triage zones, and {routes.length}{' '}
+        access routes centered at {gisContext.center.lat.toFixed(4)} N,{' '}
+        {gisContext.center.lon.toFixed(4)} E.
       </div>
     </div>
   );
