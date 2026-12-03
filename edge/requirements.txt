@@ -1,5 +1,0 @@
-# Core edge vision & georeferencing runtime for NVIDIA Jetson Orin Nano (JetPack 6.x)
-numpy>=1.26.0
-opencv-python-headless>=4.10.0
-onnxruntime-gpu>=1.18.0
-mediapipe>=0.10.14

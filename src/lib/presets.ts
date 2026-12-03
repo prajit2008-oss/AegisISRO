@@ -1,88 +1,183 @@
-import type { ResourceInventory, ScenarioPreset } from '@/types/aegis';
+import { buildRouteLine, computeHaversineKm, estimateRoadEtaMin } from '@/lib/geoUtils';
+import type {
+  Coordinates,
+  EmergencyHub,
+  HubCategory,
+  ResourceInventory,
+  RouteLine,
+  ZonePreset,
+} from '@/types/aegis';
 
-export const SCENARIO_PRESETS: ScenarioPreset[] = [
+export const ZONE_PRESETS: ZonePreset[] = [
   {
-    id: 'chennai-flood-2023',
-    name: 'Chennai Cyclone Michaung Urban Flood Basin',
-    shortLabel: 'Chennai Flood Basin',
-    hazardType: 'Flood',
-    description:
-      'Velachery / Pallikaranai / Adyar low-lying urban flood corridor with real OpenStreetMap hospitals, fire stations, 90m DEM terrain, GloFAS v4 river discharge, and NASA GIBS pre/post Cyclone Michaung satellite imagery.',
+    id: 'chennai-flood',
+    label: 'Chennai Flood Zone',
+    name: 'Chennai — Velachery & Pallikaranai Basin',
+    defaultHazard: 'Flood',
     center: { lat: 12.9756, lon: 80.2207 },
-    preDate: '2023-11-28',
-    postDate: '2023-12-06',
-    isroSatelliteNote:
-      'ISRO DMSP Alignment: EOS-04 (RISAT-1A) C-band SAR penetrates cyclone cloud decks to delineate urban inundation across Pallikaranai marshland, paired with Resourcesat-2A LISS-IV water-turbidity change detection.',
-    populationDensityNote:
-      'High-density peri-urban residential and IT corridor (~18,000–24,000 residents/km² in Velachery–Pallikaranai wards).',
-    defaultUavTelemetry: {
-      lat: 12.9756,
-      lon: 80.2207,
-      altAGL: 80,
-      yawDeg: 18,
-      pitchDeg: -82,
-      rollDeg: 0.4,
-      timestampIso: '2023-12-06T07:45:00.000Z',
-      gnssAccuracyM: 1.5,
-      gimbalDriftDeg: 0.5,
-    },
+    summary: 'Urban flood-prone residential & hospital corridor in South Chennai.',
   },
   {
-    id: 'wayanad-landslide-2024',
-    name: 'Wayanad Mundakkai–Chooralmala Landslide Corridor',
-    shortLabel: 'Wayanad Landslide',
-    hazardType: 'Landslide',
-    description:
-      'High-gradient Western Ghats debris-flow corridor in Wayanad, Kerala with real OSM medical/rescue facilities, steep DEM elevation profile, Chaliyar/Kabini hydrological telemetry, and NASA GIBS pre/post imagery.',
-    center: { lat: 11.491, lon: 76.1665 },
-    preDate: '2024-07-20',
-    postDate: '2024-08-03',
-    isroSatelliteNote:
-      'ISRO DMSP Alignment: Cartosat-3 sub-meter optical change detection + EOS-04 C-band SAR backscatter loss mapping to identify bridge washouts and slope-failure scar boundaries under monsoon cloud cover.',
-    populationDensityNote:
-      'Clustered plantation settlements along steep valley streams (~420–850 residents/km² with isolated pocket hamlets).',
-    defaultUavTelemetry: {
-      lat: 11.491,
-      lon: 76.1665,
-      altAGL: 95,
-      yawDeg: 35,
-      pitchDeg: -78,
-      rollDeg: -0.6,
-      timestampIso: '2024-08-01T06:30:00.000Z',
-      gnssAccuracyM: 1.5,
-      gimbalDriftDeg: 0.5,
-    },
+    id: 'wayanad-landslide',
+    label: 'Wayanad Landslide Zone',
+    name: 'Wayanad — Meppadi & Chooralmala Sector',
+    defaultHazard: 'Landslide',
+    center: { lat: 11.5527, lon: 76.1335 },
+    summary: 'High-relief Western Ghats hill corridor and emergency staging zone.',
+  },
+  {
+    id: 'custom-pin',
+    label: 'Custom Map Pin',
+    name: 'Custom Incident Coordinates',
+    defaultHazard: 'Flood',
+    center: { lat: 13.0827, lon: 80.2707 },
+    summary: 'Click anywhere on the Situation Map to relocate this incident pin.',
   },
 ];
 
-export const DEFAULT_RESOURCE_INVENTORY: ResourceInventory = {
-  rescueBoats: 8,
-  ambulances: 6,
-  reconUavs: 3,
+export const DEFAULT_INVENTORY: ResourceInventory = {
+  rescueBoats: 6,
+  ambulances: 8,
   medicalTeams: 5,
-  reliefKits: 450,
+  reliefKits: 350,
 };
 
-export const ISRO_DMSP_MISSIONS = [
+interface BaselineHubSeed {
+  id: string;
+  name: string;
+  category: HubCategory;
+  lat: number;
+  lon: number;
+}
+
+const CHENNAI_BASELINE_HUBS: BaselineHubSeed[] = [
   {
-    satellite: 'EOS-04 (RISAT-1A)',
-    sensor: 'C-band Synthetic Aperture Radar (SAR)',
-    swathResolution: '1m–50m (FRS / MRS / CRS)',
-    dmspRole:
-      'All-weather, day/night floodwater extent & bridge-clearance monitoring through dense cyclone & monsoon cloud cover.',
+    id: 'hub-chn-1',
+    name: 'Prashanth Super Speciality Hospital, Velachery',
+    category: 'hospital',
+    lat: 12.9806,
+    lon: 80.2216,
   },
   {
-    satellite: 'Cartosat-3',
-    sensor: 'Panchromatic & Multispectral Optical',
-    swathResolution: '0.28m PAN / 1.12m MX',
-    dmspRole:
-      'Post-event building collapse assessment, landslide scarp mapping, and road blockage verification.',
+    id: 'hub-chn-2',
+    name: 'Velachery Police Station',
+    category: 'police',
+    lat: 12.9791,
+    lon: 80.2185,
   },
   {
-    satellite: 'Resourcesat-2A / HySIS',
-    sensor: 'AWiFS / LISS-IV & Hyperspectral VNIR/SWIR',
-    swathResolution: '5.8m LISS-IV / 30m HySIS (55+ bands)',
-    dmspRole:
-      'Soil moisture saturation stress, silt/turbidity plume discrimination, and agricultural inundation damage grading.',
+    id: 'hub-chn-3',
+    name: 'Dr. Kamakshi Memorial Hospital, Pallikaranai',
+    category: 'hospital',
+    lat: 12.9486,
+    lon: 80.2093,
   },
-] as const;
+  {
+    id: 'hub-chn-4',
+    name: 'Guindy Fire & Rescue Station',
+    category: 'fire_station',
+    lat: 13.0087,
+    lon: 80.2141,
+  },
+  {
+    id: 'hub-chn-5',
+    name: 'Anna University Relief Shelter, Guindy',
+    category: 'shelter',
+    lat: 13.011,
+    lon: 80.2354,
+  },
+  {
+    id: 'hub-chn-6',
+    name: 'Apollo Speciality Hospital, Perungudi',
+    category: 'hospital',
+    lat: 12.9616,
+    lon: 80.2442,
+  },
+];
+
+const WAYANAD_BASELINE_HUBS: BaselineHubSeed[] = [
+  {
+    id: 'hub-wyn-1',
+    name: "Dr. Moopen's Medical College Hospital, Meppadi",
+    category: 'hospital',
+    lat: 11.5527,
+    lon: 76.1335,
+  },
+  {
+    id: 'hub-wyn-2',
+    name: 'Meppadi Fire & Rescue Staging Post',
+    category: 'fire_station',
+    lat: 11.5546,
+    lon: 76.1375,
+  },
+  {
+    id: 'hub-wyn-3',
+    name: 'Meppadi Police Station',
+    category: 'police',
+    lat: 11.5579,
+    lon: 76.1355,
+  },
+  {
+    id: 'hub-wyn-4',
+    name: 'Govt Higher Secondary School Relief Camp, Meppadi',
+    category: 'shelter',
+    lat: 11.5564,
+    lon: 76.1368,
+  },
+  {
+    id: 'hub-wyn-5',
+    name: 'General Hospital, Kalpetta',
+    category: 'hospital',
+    lat: 11.6105,
+    lon: 76.0815,
+  },
+  {
+    id: 'hub-wyn-6',
+    name: 'Kalpetta Fire & Rescue Station',
+    category: 'fire_station',
+    lat: 11.6089,
+    lon: 76.0829,
+  },
+];
+
+/**
+ * Computes consistent distanceKm and etaMin from any baseline seed hubs within 35 km
+ * of the target coordinate, guaranteeing zero missing-hub states if OSM times out.
+ */
+export function getBaselineHubsForCoords(target: Coordinates): {
+  hubs: EmergencyHub[];
+  routes: RouteLine[];
+} | null {
+  const chnDist = computeHaversineKm(target.lat, target.lon, 12.9756, 80.2207);
+  const wynDist = computeHaversineKm(target.lat, target.lon, 11.5527, 76.1335);
+
+  const pool =
+    chnDist <= 35
+      ? CHENNAI_BASELINE_HUBS
+      : wynDist <= 35
+        ? WAYANAD_BASELINE_HUBS
+        : null;
+
+  if (!pool) return null;
+
+  const hubs: EmergencyHub[] = pool
+    .map((seed) => {
+      const straightKm = computeHaversineKm(
+        seed.lat,
+        seed.lon,
+        target.lat,
+        target.lon
+      );
+      const { roadKm, etaMin } = estimateRoadEtaMin(straightKm);
+      return {
+        ...seed,
+        distanceKm: roadKm,
+        etaMin,
+        source: 'Verified Baseline Directory',
+      };
+    })
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+
+  const routes = hubs.slice(0, 4).map((hub) => buildRouteLine(hub, target));
+  return { hubs, routes };
+}
