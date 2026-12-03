@@ -40,8 +40,8 @@ export function useMediaPipeDetector(): MediaPipeDetectorState {
         const createWithDelegate = (delegate: 'GPU' | 'CPU') =>
           vision.ObjectDetector.createFromOptions(fileset, {
             baseOptions: { modelAssetPath: EFFICIENTDET_TFLITE_URL, delegate },
-            scoreThreshold: 0.35,
-            maxResults: 12,
+            scoreThreshold: 0.24,
+            maxResults: 16,
             runningMode: 'IMAGE',
           });
 

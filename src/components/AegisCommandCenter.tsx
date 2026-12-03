@@ -48,15 +48,15 @@ import type {
 const DisasterMap = dynamic(() => import('@/components/DisasterMap'), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[520px] items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-xs text-slate-300">
+    <div className="flex h-[520px] items-center justify-center rounded-xl border border-slate-200 bg-white text-xs text-slate-500">
       Loading Interactive Situation Map...
     </div>
   ),
 });
 
 /**
- * Primary AegisISRO Command Center shell coordinating GIS telemetry,
- * Edge UAV computer vision, the 5-micro-agent orchestrator, and Accuracy Lab.
+ * Primary AegisISRO Command Center coordinating live GIS telemetry, Drone Video AI,
+ * the 5-Agent Rescue Planner, PDF Mission Reports, and GPS Accuracy Verification.
  */
 export default function AegisCommandCenter() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('map');
@@ -100,14 +100,14 @@ export default function AegisCommandCenter() {
 
   useEffect(() => {
     if (!actionToast) return;
-    const id = setTimeout(() => setActionToast(null), 4000);
+    const id = setTimeout(() => setActionToast(null), 4500);
     return () => clearTimeout(id);
   }, [actionToast]);
 
   const loadScenarioContext = useCallback(async (params: ScenarioLoadParams) => {
     setLoadingContext(true);
     setErrorBanner(null);
-    setStatusMessage(`Fetching live Open-Meteo & OSM GIS data for ${params.name}...`);
+    setStatusMessage(`Loading live telemetry for ${params.name}...`);
 
     try {
       const enriched = await fetchEnrichedScenarioContext(params);
@@ -122,12 +122,12 @@ export default function AegisCommandCenter() {
       setPipeline(null);
       setRoutes(await fetchRoutesForGisContext(enriched));
       setStatusMessage(
-        `Loaded verified GIS context for ${enriched.name} (${enriched.facilities.length} OSM facilities).`
+        `Loaded live data for ${enriched.name} (${enriched.facilities.length} nearby facilities).`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorBanner(`GIS context load failed: ${msg}`);
-      setStatusMessage(`GIS context load encountered an error: ${msg}`);
+      setErrorBanner(`Telemetry load failed: ${msg}`);
+      setStatusMessage(`Telemetry load failed: ${msg}`);
     } finally {
       setLoadingContext(false);
     }
@@ -215,12 +215,12 @@ export default function AegisCommandCenter() {
       );
       setPipeline(result);
       showActionFeedback(
-        `5-Agent Pipeline complete in ${result.totalLatencyMs}ms (${result.dispatch.engine}: ${result.dispatch.modelUsed}).`
+        `AI Assessment complete in ${result.totalLatencyMs}ms. View priority orders in Rescue Plan.`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorBanner(`Pipeline execution error: ${msg}`);
-      setStatusMessage(`Pipeline failed: ${msg}`);
+      setErrorBanner(`AI Assessment error: ${msg}`);
+      setStatusMessage(`AI Assessment failed: ${msg}`);
     } finally {
       setRunningAgent(null);
     }
@@ -229,7 +229,7 @@ export default function AegisCommandCenter() {
   const handleRunSingleAgent = async (agent: AgentName) => {
     setRunningAgent(agent);
     setErrorBanner(null);
-    setStatusMessage(`Re-running ${agent} micro-agent...`);
+    setStatusMessage(`Updating ${agent} agent...`);
 
     try {
       const result = await callMicroAgent<unknown>(
@@ -255,12 +255,10 @@ export default function AegisCommandCenter() {
             } as PipelineExecutionResult)
           : prev
       );
-      showActionFeedback(
-        `${agent} micro-agent updated (${result.engine} • ${result.latencyMs}ms).`
-      );
+      showActionFeedback(`${agent} step updated (${result.latencyMs}ms).`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setErrorBanner(`Agent ${agent} failed: ${msg}`);
+      setErrorBanner(`Step ${agent} failed: ${msg}`);
     } finally {
       setRunningAgent(null);
     }
@@ -300,7 +298,7 @@ export default function AegisCommandCenter() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#0b1120] text-slate-100">
+    <div className="min-h-screen overflow-x-hidden bg-[#f4f7fb] text-slate-900">
       <div className="visually-hidden" aria-live="polite" aria-atomic="true">
         {statusMessage}
       </div>
@@ -325,16 +323,16 @@ export default function AegisCommandCenter() {
         {actionToast && (
           <div
             role="status"
-            className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-4 py-2 text-xs text-emerald-200"
+            className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 shadow-2xs"
           >
             <span className="inline-flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
               {actionToast}
             </span>
             <button
               type="button"
               onClick={() => setActionToast(null)}
-              className="rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-emerald-500/20"
+              className="rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-emerald-100"
               aria-label="Dismiss notification"
             >
               Dismiss
@@ -345,9 +343,9 @@ export default function AegisCommandCenter() {
         {errorBanner && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-xl border border-red-500/50 bg-red-500/15 px-4 py-2.5 text-xs text-red-200"
+            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-800 shadow-2xs"
           >
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
             <span>{errorBanner}</span>
           </div>
         )}
@@ -397,13 +395,14 @@ export default function AegisCommandCenter() {
           <EdgeVisionPanel
             isActive={activeTab === 'vision'}
             gisContext={gisContext}
+            routes={routes}
+            inventory={inventory}
             uavTelemetry={uavTelemetry}
             onChangeTelemetry={setUavTelemetry}
             detections={detections}
             onUpdateDetections={setDetections}
             onCaptureFrameForAgent={handleCaptureFrame}
             onFocusMapLocation={handleFocusLocation}
-            onDownloadPdfReport={handleDownloadPdfReport}
             onActionFeedback={showActionFeedback}
           />
         </section>
@@ -419,10 +418,8 @@ export default function AegisCommandCenter() {
             runningAgent={runningAgent}
             inventory={inventory}
             onChangeInventory={setInventory}
-            onRunFullPipeline={handleRunFullPipeline}
             onRunSingleAgent={handleRunSingleAgent}
             onFocusMapLocation={handleFocusLocation}
-            onDownloadPdfReport={handleDownloadPdfReport}
           />
         </section>
 

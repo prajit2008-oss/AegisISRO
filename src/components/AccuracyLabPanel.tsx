@@ -17,8 +17,8 @@ interface AccuracyLabPanelProps {
 }
 
 /**
- * Clean GPS accuracy verifier confirming drone-spotted coordinates align with real
- * OpenStreetMap landmarks within the <= 10.0m threshold, paired with ISRO DMSP roles.
+ * Light-mode GPS accuracy verifier confirming drone-spotted coordinates align with real
+ * OpenStreetMap landmarks within <= 10.0m, alongside ISRO DMSP satellite roles.
  */
 export default function AccuracyLabPanel({
   gisContext,
@@ -62,22 +62,22 @@ export default function AccuracyLabPanel({
     {
       label: 'Mean Positional Error',
       value: `${benchmark.mpe_m.toFixed(2)} m`,
-      colorClass: 'text-cyan-300',
+      colorClass: 'text-sky-700',
     },
     {
       label: 'RMSE Error',
       value: `${benchmark.rmse_m.toFixed(2)} m`,
-      colorClass: 'text-slate-100',
+      colorClass: 'text-slate-900',
     },
     {
       label: '95% Accuracy Radius',
       value: `${benchmark.ce95_m.toFixed(2)} m`,
-      colorClass: 'text-slate-100',
+      colorClass: 'text-slate-900',
     },
     {
       label: 'Max Error',
       value: `${benchmark.max_error_m.toFixed(2)} m`,
-      colorClass: 'text-amber-300',
+      colorClass: 'text-amber-700',
     },
   ];
 
@@ -130,13 +130,13 @@ export default function AccuracyLabPanel({
 
   return (
     <div className="space-y-5">
-      <section className="space-y-4 rounded-xl border border-slate-700/80 bg-slate-900/90 p-4">
+      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">
+            <h2 className="text-base font-semibold text-slate-900">
               GPS Pin Accuracy Verification (Target &le; 10.0 m)
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500">
               Compares projected drone camera coordinates against {benchmark.gcpCount} real OpenStreetMap landmarks in {gisContext.name}.
             </p>
           </div>
@@ -144,8 +144,8 @@ export default function AccuracyLabPanel({
           <div
             className={`severity-badge inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-bold tabular-nums ${
               benchmark.meetsTarget10m
-                ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
-                : 'border-red-500/60 bg-red-500/15 text-red-300'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-red-200 bg-red-50 text-red-700'
             }`}
           >
             {benchmark.meetsTarget10m ? (
@@ -165,9 +165,9 @@ export default function AccuracyLabPanel({
           {kpiCards.map((card) => (
             <div
               key={card.label}
-              className="tactical-card rounded-lg border border-slate-700/80 bg-slate-950/80 p-3"
+              className="tactical-card rounded-lg border border-slate-200 bg-slate-50 p-3"
             >
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
                 {card.label}
               </div>
               <div className={`mt-1 font-mono text-2xl font-bold tabular-nums ${card.colorClass}`}>
@@ -177,15 +177,15 @@ export default function AccuracyLabPanel({
           ))}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-700/80 bg-slate-950/70 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
           {telemetrySliders.map((slider) => (
             <div key={slider.id}>
               <label
                 htmlFor={slider.id}
-                className="flex justify-between text-slate-200"
+                className="flex justify-between font-medium text-slate-700"
               >
                 <span>{slider.label}</span>
-                <span className="font-mono tabular-nums text-cyan-300">
+                <span className="font-mono font-semibold tabular-nums text-sky-700">
                   {slider.displayValue}
                 </span>
               </label>
@@ -198,7 +198,7 @@ export default function AccuracyLabPanel({
                 value={slider.value}
                 aria-valuetext={slider.valuetext}
                 onChange={(e) => slider.onChange(Number(e.target.value))}
-                className="mt-1.5 w-full accent-cyan-400"
+                className="mt-1.5 w-full accent-sky-600"
               />
             </div>
           ))}

@@ -98,17 +98,21 @@ export function extractMediaPipeBoxes(
   canvas: HTMLCanvasElement
 ): RawDetectorBox[] {
   if (!detector) return [];
-  const mp = detector.detect(canvas);
-  return mp.detections
-    .filter((d) => Boolean(d.boundingBox))
-    .map((d) => ({
-      originX: d.boundingBox!.originX,
-      originY: d.boundingBox!.originY,
-      width: d.boundingBox!.width,
-      height: d.boundingBox!.height,
-      label: d.categories?.[0]?.categoryName ?? 'object',
-      score: d.categories?.[0]?.score ?? 0.5,
-    }));
+  try {
+    const mp = detector.detect(canvas);
+    return (mp.detections ?? [])
+      .filter((d) => Boolean(d.boundingBox))
+      .map((d) => ({
+        originX: d.boundingBox!.originX,
+        originY: d.boundingBox!.originY,
+        width: d.boundingBox!.width,
+        height: d.boundingBox!.height,
+        label: d.categories?.[0]?.categoryName ?? 'object',
+        score: d.categories?.[0]?.score ?? 0.5,
+      }));
+  } catch {
+    return [];
+  }
 }
 
 /**

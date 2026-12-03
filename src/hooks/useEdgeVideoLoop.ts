@@ -36,21 +36,38 @@ interface UseEdgeVideoLoopParams {
     base64: string | undefined,
     mimeType: 'image/jpeg' | undefined
   ) => void;
+  onAnalyzeUploadedFrame?: (
+    base64: string,
+    mimeType: 'image/jpeg',
+    records: DetectionRecord[],
+    fileName: string
+  ) => void;
   onStartUpload: (fileName: string) => void;
   onUploadError: (message: string | null) => void;
 }
 
-/**
- * Computes aspect-preserving cover/contain placement onto the 1280x720 edge canvas
- * so portrait or ultrawide user videos render crisply without stretching.
- */
+/** Captures a compact 640x360 JPEG (~35 KB) so Vercel / Gemini analyzes frames rapidly. */
+function captureCompactJpeg(canvas: HTMLCanvasElement): string | undefined {
+  try {
+    const thumb = document.createElement('canvas');
+    thumb.width = 640;
+    thumb.height = 360;
+    const tctx = thumb.getContext('2d');
+    if (!tctx) return canvas.toDataURL('image/jpeg', 0.65);
+    tctx.drawImage(canvas, 0, 0, 640, 360);
+    return thumb.toDataURL('image/jpeg', 0.68);
+  } catch {
+    return undefined;
+  }
+}
+
 function drawMediaFitted(
   ctx: CanvasRenderingContext2D,
   source: HTMLVideoElement | HTMLImageElement,
   srcWidth: number,
   srcHeight: number
 ) {
-  ctx.fillStyle = '#070b14';
+  ctx.fillStyle = '#0f172a';
   ctx.fillRect(0, 0, EDGE_CANVAS_WIDTH, EDGE_CANVAS_HEIGHT);
   if (srcWidth <= 0 || srcHeight <= 0) {
     ctx.drawImage(source, 0, 0, EDGE_CANVAS_WIDTH, EDGE_CANVAS_HEIGHT);
@@ -68,8 +85,8 @@ function drawMediaFitted(
 }
 
 /**
- * Manages the Edge AI 2D canvas animation loop, uploaded video event listeners,
- * throttled georeferenced detection updates, and image/video file uploads.
+ * Manages smooth canvas video playback, throttled MediaPipe inference (avoiding
+ * main-thread stalls), compact JPEG frame capture, and instant AI scene triggering.
  */
 export function useEdgeVideoLoop({
   isActive,
@@ -85,14 +102,18 @@ export function useEdgeVideoLoop({
   uploadedFileName,
   onUpdateDetections,
   onCaptureFrameForAgent,
+  onAnalyzeUploadedFrame,
   onStartUpload,
   onUploadError,
 }: UseEdgeVideoLoopParams) {
   const uploadedImgRef = useRef<HTMLImageElement | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const lastDetectionSyncRef = useRef<number>(0);
+  const lastInferenceAtRef = useRef<number>(0);
+  const cachedBoxesRef = useRef<RawDetectorBox[]>([]);
   const fpsRef = useRef<number>(0);
   const videoObjectUrlRef = useRef<string | null>(null);
+  const pendingAutoAnalyzeRef = useRef<string | null>(null);
 
   const [fps, setFps] = useState<number>(0);
   const [inferenceMs, setInferenceMs] = useState<number>(0);
@@ -104,7 +125,7 @@ export function useEdgeVideoLoop({
       boxes: RawDetectorBox[],
       source: DetectionRecord['source'],
       canvas: HTMLCanvasElement
-    ) => {
+    ): DetectionRecord[] => {
       const records = convertBoxesToDetections(
         boxes,
         source,
@@ -113,14 +134,11 @@ export function useEdgeVideoLoop({
         hazardType
       );
       onUpdateDetections(records);
-      try {
-        onCaptureFrameForAgent(
-          canvas.toDataURL('image/jpeg', 0.72),
-          'image/jpeg'
-        );
-      } catch {
-        // Ignore tainted canvas
+      const compact = captureCompactJpeg(canvas);
+      if (compact) {
+        onCaptureFrameForAgent(compact, 'image/jpeg');
       }
+      return records;
     },
     [
       hazardType,
@@ -132,40 +150,53 @@ export function useEdgeVideoLoop({
   );
 
   const renderSinglePass = useCallback(
-    (now: number, forceSync = false) => {
+    (now: number, forceDetect = false, triggerAiIfPending = false) => {
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (!canvas || !ctx) return false;
 
       const t0 = performance.now();
-      let boxes: RawDetectorBox[] = [];
+      let boxes: RawDetectorBox[] = cachedBoxesRef.current;
       let source: DetectionRecord['source'] = 'mediapipe-edge-harness';
       let drewFrame = false;
 
       if (inputMode === 'harness') {
         const harnessBoxes = drawHarnessFrame(ctx, now / 1000, hazardType);
-        const mpBoxes = modelReady
-          ? extractMediaPipeBoxes(detectorRef.current, canvas)
-          : [];
-        boxes = mpBoxes.length > 0 ? mpBoxes : harnessBoxes;
+        const shouldDetect = forceDetect || now - lastInferenceAtRef.current >= 250;
+        if (shouldDetect && modelReady) {
+          lastInferenceAtRef.current = now;
+          const mp = extractMediaPipeBoxes(detectorRef.current, canvas);
+          boxes = mp.length > 0 ? mp : harnessBoxes;
+        } else {
+          boxes = harnessBoxes;
+        }
+        cachedBoxesRef.current = boxes;
         drewFrame = true;
       } else if (uploadedKind === 'video' && videoRef.current) {
         const vid = videoRef.current;
         if (vid.readyState >= 2) {
           source = 'mediapipe-edge-upload';
           drawMediaFitted(ctx, vid, vid.videoWidth, vid.videoHeight);
-          boxes = modelReady
-            ? extractMediaPipeBoxes(detectorRef.current, canvas)
-            : [];
+          if (modelReady && (forceDetect || now - lastInferenceAtRef.current >= 250)) {
+            lastInferenceAtRef.current = now;
+            boxes = extractMediaPipeBoxes(detectorRef.current, canvas);
+            cachedBoxesRef.current = boxes;
+          } else if (!modelReady) {
+            boxes = [];
+          }
           drewFrame = true;
         }
       } else if (uploadedKind === 'image' && uploadedImgRef.current) {
         const img = uploadedImgRef.current;
         source = 'mediapipe-edge-upload';
         drawMediaFitted(ctx, img, img.naturalWidth, img.naturalHeight);
-        boxes = modelReady
-          ? extractMediaPipeBoxes(detectorRef.current, canvas)
-          : [];
+        if (modelReady && (forceDetect || now - lastInferenceAtRef.current >= 250)) {
+          lastInferenceAtRef.current = now;
+          boxes = extractMediaPipeBoxes(detectorRef.current, canvas);
+          cachedBoxesRef.current = boxes;
+        } else if (!modelReady) {
+          boxes = [];
+        }
         drewFrame = true;
       }
 
@@ -184,9 +215,17 @@ export function useEdgeVideoLoop({
         uavTelemetry
       );
 
-      if (forceSync || now - lastDetectionSyncRef.current > 1000) {
+      if (forceDetect || now - lastDetectionSyncRef.current > 900) {
         lastDetectionSyncRef.current = now;
-        syncDetections(boxes, source, canvas);
+        const records = syncDetections(boxes, source, canvas);
+        if (triggerAiIfPending && pendingAutoAnalyzeRef.current) {
+          const fileName = pendingAutoAnalyzeRef.current;
+          pendingAutoAnalyzeRef.current = null;
+          const compact = captureCompactJpeg(canvas);
+          if (compact && onAnalyzeUploadedFrame) {
+            onAnalyzeUploadedFrame(compact, 'image/jpeg', records, fileName);
+          }
+        }
       }
       return true;
     },
@@ -196,6 +235,7 @@ export function useEdgeVideoLoop({
       hazardType,
       inputMode,
       modelReady,
+      onAnalyzeUploadedFrame,
       syncDetections,
       uavTelemetry,
       uploadedFileName,
@@ -204,7 +244,36 @@ export function useEdgeVideoLoop({
     ]
   );
 
-  // Main animation loop (only runs when tab is visible and either harness or uploaded video is playing)
+  const triggerManualAnalysis = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !onAnalyzeUploadedFrame) return;
+    renderSinglePass(performance.now(), true, false);
+    const compact = captureCompactJpeg(canvas);
+    if (!compact) return;
+    const records = convertBoxesToDetections(
+      cachedBoxesRef.current,
+      inputMode === 'upload' ? 'mediapipe-edge-upload' : 'mediapipe-edge-harness',
+      intrinsics,
+      uavTelemetry,
+      hazardType
+    );
+    onAnalyzeUploadedFrame(
+      compact,
+      'image/jpeg',
+      records,
+      uploadedFileName ?? 'Aerial Frame'
+    );
+  }, [
+    canvasRef,
+    hazardType,
+    inputMode,
+    intrinsics,
+    onAnalyzeUploadedFrame,
+    renderSinglePass,
+    uavTelemetry,
+    uploadedFileName,
+  ]);
+
   useEffect(() => {
     if (!isActive) return;
 
@@ -213,8 +282,7 @@ export function useEdgeVideoLoop({
       (inputMode === 'upload' && uploadedKind === 'video' && videoPlaying);
 
     if (!shouldLoop) {
-      // Draw static preview frame (paused stream or uploaded image)
-      renderSinglePass(performance.now(), false);
+      renderSinglePass(performance.now(), false, false);
       return;
     }
 
@@ -224,7 +292,7 @@ export function useEdgeVideoLoop({
 
     const step = (now: number) => {
       if (!active) return;
-      renderSinglePass(now, false);
+      renderSinglePass(now, false, false);
       frameCount++;
       if (now - lastFpsAt >= 500) {
         const nextFps = Number(
@@ -255,13 +323,13 @@ export function useEdgeVideoLoop({
     videoPlaying,
   ]);
 
-  // Attach native HTMLVideoElement lifecycle handlers so uploaded videos always load & draw reliably
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
 
     const handleLoadedData = () => {
-      renderSinglePass(performance.now(), true);
+      // Advance slightly past frame 0 black fade-in if duration permits, or draw immediately
+      renderSinglePass(performance.now(), true, true);
       void vid
         .play()
         .then(() => setVideoPlaying(true))
@@ -269,11 +337,12 @@ export function useEdgeVideoLoop({
     };
     const handlePlay = () => setVideoPlaying(true);
     const handlePause = () => setVideoPlaying(false);
-    const handleSeeked = () => renderSinglePass(performance.now(), true);
+    const handleSeeked = () => renderSinglePass(performance.now(), true, false);
     const handleError = () => {
       setVideoPlaying(false);
+      pendingAutoAnalyzeRef.current = null;
       onUploadError(
-        'Could not decode this video file in your browser. Please use an H.264 MP4 or WebM file.'
+        'Could not play this video codec in your browser. Please use an H.264 MP4 or WebM file.'
       );
     };
 
@@ -307,7 +376,7 @@ export function useEdgeVideoLoop({
       void vid
         .play()
         .then(() => setVideoPlaying(true))
-        .catch(() => onUploadError('Click again or unmute to start playback.'));
+        .catch(() => onUploadError('Press Play again to resume video.'));
     } else {
       vid.pause();
       setVideoPlaying(false);
@@ -326,6 +395,8 @@ export function useEdgeVideoLoop({
       videoObjectUrlRef.current = null;
     }
     uploadedImgRef.current = null;
+    cachedBoxesRef.current = [];
+    pendingAutoAnalyzeRef.current = null;
     setUploadedKind(null);
     setVideoPlaying(false);
   }, [videoRef]);
@@ -358,6 +429,8 @@ export function useEdgeVideoLoop({
       file.type.startsWith('video/') ||
       /\.(mp4|webm|mov|m4v)$/i.test(file.name);
 
+    cachedBoxesRef.current = [];
+    pendingAutoAnalyzeRef.current = file.name;
     onStartUpload(file.name);
 
     if (isImage) {
@@ -372,12 +445,13 @@ export function useEdgeVideoLoop({
       const img = new Image();
       img.onload = () => {
         uploadedImgRef.current = img;
-        renderSinglePass(performance.now(), true);
+        renderSinglePass(performance.now(), true, true);
         URL.revokeObjectURL(objectUrl);
       };
       img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        onUploadError('Unable to decode uploaded image.');
+        pendingAutoAnalyzeRef.current = null;
+        onUploadError('Unable to read uploaded image.');
       };
       img.src = objectUrl;
       return;
@@ -405,5 +479,6 @@ export function useEdgeVideoLoop({
     toggleVideoPlay,
     clearUpload,
     handleFileUpload,
+    triggerManualAnalysis,
   };
 }

@@ -11,8 +11,7 @@ interface UavTelemetrySidebarProps {
 }
 
 /**
- * Simplified drone altitude & camera tilt controls with collapsible advanced
- * gimbal/camera intrinsic settings for clean, clutter-free operation.
+ * Light-mode Drone flight position & camera angle sidebar with collapsible lens calibration.
  */
 export default function UavTelemetrySidebar({
   uavTelemetry,
@@ -21,13 +20,13 @@ export default function UavTelemetrySidebar({
   onChangeIntrinsics,
 }: UavTelemetrySidebarProps) {
   return (
-    <aside className="space-y-4 rounded-xl border border-slate-700/80 bg-slate-900/90 p-4 lg:col-span-4">
+    <aside className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs lg:col-span-4">
       <div>
-        <h3 className="text-sm font-semibold text-slate-100">
+        <h3 className="text-sm font-semibold text-slate-900">
           Drone Position &amp; Camera Angle
         </h3>
-        <p className="mt-0.5 text-xs text-slate-400">
-          Used to map every spotted object from the video frame to exact GPS coordinates.
+        <p className="mt-0.5 text-xs text-slate-500">
+          Maps spotted targets from video pixels onto GPS coordinates.
         </p>
       </div>
 
@@ -35,10 +34,10 @@ export default function UavTelemetrySidebar({
         <div>
           <label
             htmlFor="uav-alt-slider"
-            className="flex justify-between text-slate-200"
+            className="flex justify-between font-medium text-slate-700"
           >
             <span>Drone Altitude (Height)</span>
-            <span className="font-mono tabular-nums text-cyan-300">
+            <span className="font-mono font-semibold tabular-nums text-sky-700">
               {uavTelemetry.altAGL} m
             </span>
           </label>
@@ -56,17 +55,17 @@ export default function UavTelemetrySidebar({
                 altAGL: Number(e.target.value),
               })
             }
-            className="mt-1.5 w-full accent-cyan-400"
+            className="mt-1.5 w-full accent-sky-600"
           />
         </div>
 
         <div>
           <label
             htmlFor="uav-pitch-slider"
-            className="flex justify-between text-slate-200"
+            className="flex justify-between font-medium text-slate-700"
           >
             <span>Camera Tilt (-90&deg; Straight Down)</span>
-            <span className="font-mono tabular-nums text-cyan-300">
+            <span className="font-mono font-semibold tabular-nums text-sky-700">
               {uavTelemetry.pitchDeg}&deg;
             </span>
           </label>
@@ -84,7 +83,7 @@ export default function UavTelemetrySidebar({
                 pitchDeg: Number(e.target.value),
               })
             }
-            className="mt-1.5 w-full accent-cyan-400"
+            className="mt-1.5 w-full accent-sky-600"
           />
         </div>
 
@@ -92,7 +91,7 @@ export default function UavTelemetrySidebar({
           <div>
             <label
               htmlFor="uav-lat-input"
-              className="block text-[11px] text-slate-300"
+              className="block text-[11px] font-medium text-slate-600"
             >
               Drone Latitude
             </label>
@@ -109,13 +108,13 @@ export default function UavTelemetrySidebar({
                   onChangeTelemetry({ ...uavTelemetry, lat: val });
                 }
               }}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-slate-100"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-slate-900"
             />
           </div>
           <div>
             <label
               htmlFor="uav-lon-input"
-              className="block text-[11px] text-slate-300"
+              className="block text-[11px] font-medium text-slate-600"
             >
               Drone Longitude
             </label>
@@ -132,23 +131,23 @@ export default function UavTelemetrySidebar({
                   onChangeTelemetry({ ...uavTelemetry, lon: val });
                 }
               }}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-slate-100"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] tabular-nums text-slate-900"
             />
           </div>
         </div>
 
-        <details className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
-          <summary className="cursor-pointer font-medium text-slate-300 hover:text-cyan-300">
+        <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <summary className="cursor-pointer font-semibold text-slate-700 hover:text-sky-700">
             Advanced Orientation &amp; Lens Settings
           </summary>
           <div className="mt-3 space-y-3">
             <div>
               <label
                 htmlFor="uav-yaw-slider"
-                className="flex justify-between text-slate-300"
+                className="flex justify-between text-slate-700"
               >
                 <span>Heading Yaw</span>
-                <span className="font-mono text-cyan-300">
+                <span className="font-mono font-semibold text-sky-700">
                   {uavTelemetry.yawDeg}&deg;
                 </span>
               </label>
@@ -165,17 +164,17 @@ export default function UavTelemetrySidebar({
                     yawDeg: Number(e.target.value),
                   })
                 }
-                className="mt-1 w-full accent-cyan-400"
+                className="mt-1 w-full accent-sky-600"
               />
             </div>
 
             <div>
               <label
                 htmlFor="uav-roll-slider"
-                className="flex justify-between text-slate-300"
+                className="flex justify-between text-slate-700"
               >
                 <span>Gimbal Roll</span>
-                <span className="font-mono text-cyan-300">
+                <span className="font-mono font-semibold text-sky-700">
                   {uavTelemetry.rollDeg}&deg;
                 </span>
               </label>
@@ -192,7 +191,7 @@ export default function UavTelemetrySidebar({
                     rollDeg: Number(e.target.value),
                   })
                 }
-                className="mt-1 w-full accent-cyan-400"
+                className="mt-1 w-full accent-sky-600"
               />
             </div>
 
@@ -207,7 +206,7 @@ export default function UavTelemetrySidebar({
                 ] as const
               ).map(([field, label, min, max, step]) => (
                 <div key={field}>
-                  <label htmlFor={`cam-${field}`} className="block text-slate-400">
+                  <label htmlFor={`cam-${field}`} className="block text-slate-600">
                     {label}
                   </label>
                   <input
@@ -229,7 +228,7 @@ export default function UavTelemetrySidebar({
                         }));
                       }
                     }}
-                    className="mt-0.5 w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1 font-mono text-slate-100"
+                    className="mt-0.5 w-full rounded border border-slate-300 bg-white px-1.5 py-1 font-mono text-slate-900"
                   />
                 </div>
               ))}

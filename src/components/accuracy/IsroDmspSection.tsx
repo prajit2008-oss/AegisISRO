@@ -4,13 +4,13 @@ import React from 'react';
 import { Satellite } from 'lucide-react';
 import { ISRO_DMSP_MISSIONS } from '@/lib/presets';
 
-/** Displays ISRO Disaster Management Support Programme (DMSP) satellite alignment cards. */
+/** Displays ISRO Disaster Management Support Programme (DMSP) satellite integration cards. */
 export default function IsroDmspSection() {
   return (
-    <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-900/90 p-4">
+    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
       <div className="flex items-center gap-2">
-        <Satellite className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-        <h3 className="text-sm font-semibold text-slate-100">
+        <Satellite className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+        <h3 className="text-sm font-semibold text-slate-900">
           ISRO Disaster Management Support Programme (DMSP) Architecture
         </h3>
       </div>
@@ -18,13 +18,13 @@ export default function IsroDmspSection() {
         {ISRO_DMSP_MISSIONS.map((m) => (
           <div
             key={m.satellite}
-            className="space-y-1.5 rounded-lg border border-slate-700 bg-slate-950/75 p-3 text-xs"
+            className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
           >
-            <div className="font-bold text-cyan-300">{m.satellite}</div>
-            <div className="text-slate-400">
+            <div className="font-bold text-sky-700">{m.satellite}</div>
+            <div className="font-medium text-slate-500">
               {m.sensor} &bull; {m.swathResolution}
             </div>
-            <p className="text-slate-200">{m.dmspRole}</p>
+            <p className="text-slate-700">{m.dmspRole}</p>
           </div>
         ))}
       </div>

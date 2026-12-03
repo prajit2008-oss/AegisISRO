@@ -45,14 +45,14 @@ const TAB_ITEMS: ReadonlyArray<{
   Icon: LucideIcon;
 }> = [
   { id: 'map', label: 'Situation Map', Icon: Layers },
-  { id: 'vision', label: 'Drone Vision & Video', Icon: Video },
-  { id: 'agents', label: 'AI Response Plan', Icon: Activity },
+  { id: 'vision', label: 'Drone Video & AI', Icon: Video },
+  { id: 'agents', label: 'Rescue Plan', Icon: Activity },
   { id: 'accuracy', label: 'Accuracy & ISRO', Icon: Ruler },
 ];
 
 /**
- * Clean EOC Command Header with concise status indicator, single PDF report action,
- * disaster theatre switcher, and single-row horizontal scrollable tabs.
+ * Clean light-mode Command Header housing the single global PDF Export button,
+ * single Run AI Assessment action, theatre switcher, and single-row tab navigation.
  */
 export default function CommandHeader({
   activeTab,
@@ -97,24 +97,23 @@ export default function CommandHeader({
   };
 
   return (
-    <header className="border-b border-slate-800 bg-slate-950/95 backdrop-blur">
+    <header className="border-b border-slate-200 bg-white shadow-xs">
       <div className="mx-auto max-w-[1440px] px-4 pt-3 sm:px-6">
-        {/* Top Identity & Primary Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sky-400 shadow-xs">
               <Satellite className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
               <h1
                 id="main-content"
                 tabIndex={-1}
-                className="text-lg font-bold tracking-tight text-slate-50"
+                className="text-lg font-bold tracking-tight text-slate-900"
               >
                 AegisISRO Command Center
               </h1>
-              <p className="text-xs text-slate-400">
-                Disaster Assessment, Drone Vision &amp; Emergency Dispatch
+              <p className="text-xs text-slate-500">
+                Disaster Situation Assessment, Drone Vision &amp; Rescue Dispatch
               </p>
             </div>
           </div>
@@ -123,8 +122,8 @@ export default function CommandHeader({
             <div
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
                 engineSummary.isGemini
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                  : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
               }`}
             >
               {engineSummary.isGemini ? (
@@ -138,23 +137,20 @@ export default function CommandHeader({
             <button
               type="button"
               onClick={onDownloadPdfReport}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
             >
-              <FileText className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              PDF Report
+              <FileText className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              Export PDF Report
             </button>
 
             <button
               type="button"
               onClick={onRunFullPipeline}
               disabled={runningAgent !== null || loadingContext}
-              className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-cyan-400 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-700 disabled:opacity-50"
             >
               {runningAgent !== null ? (
-                <RefreshCw
-                  className="h-4 w-4 animate-spin"
-                  aria-hidden="true"
-                />
+                <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
                 <Play className="h-4 w-4" aria-hidden="true" />
               )}
@@ -165,10 +161,9 @@ export default function CommandHeader({
           </div>
         </div>
 
-        {/* Disaster Theatre Selector Strip */}
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 py-2.5">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Disaster Zone:
             </span>
             {SCENARIO_PRESETS.map((preset) => (
@@ -178,8 +173,8 @@ export default function CommandHeader({
                 onClick={() => onSelectPreset(preset.id)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   selectedPresetId === preset.id
-                    ? 'border border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-                    : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    ? 'border border-sky-600 bg-sky-50 text-sky-800'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 {preset.shortLabel}
@@ -189,15 +184,15 @@ export default function CommandHeader({
             <div className="flex items-center gap-1.5 pl-1">
               <label
                 htmlFor="live-event-select"
-                className="text-xs text-slate-400"
+                className="text-xs font-medium text-slate-500"
               >
-                Global Live:
+                Live Global:
               </label>
               <select
                 id="live-event-select"
                 value={selectedLiveEventId}
                 onChange={(e) => onSelectLiveEvent(e.target.value)}
-                className="max-w-[260px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                className="max-w-[260px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
               >
                 <option value="">
                   {liveEvents.length > 0
@@ -214,21 +209,20 @@ export default function CommandHeader({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 text-xs text-slate-300">
+          <div className="flex items-center gap-2.5 text-xs text-slate-600">
             {loadingContext && (
-              <span className="inline-flex items-center gap-1 text-cyan-300">
+              <span className="inline-flex items-center gap-1 font-medium text-sky-700">
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                Updating...
+                Syncing Telemetry...
               </span>
             )}
-            <span className="rounded-md border border-slate-800 bg-slate-900 px-2.5 py-1 font-mono tabular-nums text-slate-200">
+            <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono tabular-nums text-slate-700">
               {gisContext.center.lat.toFixed(4)}&deg;N,{' '}
               {gisContext.center.lon.toFixed(4)}&deg;E
             </span>
           </div>
         </div>
 
-        {/* Single-Row Scrollable Tab Navigation */}
         <nav aria-label="Workspace Views" className="-mb-px">
           <div
             role="tablist"
@@ -252,8 +246,8 @@ export default function CommandHeader({
                   onKeyDown={(e) => handleTabKeyDown(e, id)}
                   className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition ${
                     selected
-                      ? 'text-cyan-300 after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-cyan-400'
-                      : 'text-slate-400 hover:bg-slate-900/50 hover:text-slate-100'
+                      ? 'text-sky-700 after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-sky-600'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />

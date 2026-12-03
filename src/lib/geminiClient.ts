@@ -16,8 +16,9 @@ export const ORCHESTRATOR_MODEL_CASCADE = [
 ] as const;
 
 const DEPRECATED_MODEL_PREFIXES = ['gemini-2.0', 'gemini-2.5', 'gemini-1.5'];
-const DEFAULT_TIMEOUT_MS = 18_000;
-const RETRY_BASE_DELAY_MS = 400;
+const DEFAULT_TIMEOUT_MS = 5_000;
+const MAX_GEMINI_BUDGET_MS = 6_800;
+const RETRY_BASE_DELAY_MS = 200;
 
 // 5-minute deduplication cache for identical micro-agent runs
 const agentDedupCache = new TTLCache<MicroAgentStepResult<unknown>>(300_000, 200);
@@ -324,13 +325,24 @@ export async function executeWithGeminiResilience<T>(
   let lastErrorReason = 'Unknown Gemini execution error';
   for (const model of models) {
     for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+      if (Date.now() - startedAt >= MAX_GEMINI_BUDGET_MS) {
+        return buildFallbackResult(
+          request,
+          `Vercel execution budget reached (${lastErrorReason})`,
+          startedAt,
+          cacheKey
+        );
+      }
       const attempt = await tryModelWithKey({
         request,
         model,
         apiKey: keys[keyIdx]!,
         keyIdx,
         baseContents,
-        timeoutMs,
+        timeoutMs: Math.min(
+          timeoutMs,
+          Math.max(1500, MAX_GEMINI_BUDGET_MS - (Date.now() - startedAt))
+        ),
         retryDelayMs,
         startedAt,
         generateFn,

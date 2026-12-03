@@ -10,39 +10,37 @@ interface DispatchOrdersViewProps {
 }
 
 /**
- * Renders the Orchestrator Dispatch Commander Brief, prioritized deployment orders,
- * unmet resource gaps, and ISRO DMSP satellite tasking recommendations.
+ * Light-mode view rendering Commander Brief, prioritized rescue orders,
+ * resource shortage alerts, and ISRO satellite tasking notes.
  */
 export default function DispatchOrdersView({
   pipeline,
   onFocusMapLocation,
 }: DispatchOrdersViewProps) {
   return (
-    <section className="space-y-4 rounded-xl border border-slate-700 bg-slate-900/90 p-4 lg:col-span-8">
+    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs lg:col-span-8">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 text-amber-400" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-slate-100">
-            Explainable Emergency Dispatch Orders &amp; ISRO Tasking
+          <ShieldAlert className="h-4 w-4 text-amber-600" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-slate-900">
+            Priority Rescue Orders &amp; ISRO Satellite Tasking
           </h3>
         </div>
         {pipeline && (
-          <span className="text-xs font-mono text-slate-400">
-            Pipeline Latency: {pipeline.totalLatencyMs} ms
+          <span className="text-xs font-mono tabular-nums text-slate-500">
+            Completed in {pipeline.totalLatencyMs} ms
           </span>
         )}
       </div>
 
       {!pipeline ? (
-        <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/60 p-8 text-center text-xs text-slate-400">
-          Click <strong>Run 5-Agent Pipeline</strong> to synthesize damage
-          assessments, priority triage scores, and explainable deployment orders
-          grounded in live GIS telemetry.
+        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-xs text-slate-600">
+          Click <strong>Run AI Assessment</strong> in the top header to synthesize damage reports, priority zone scores, and step-by-step rescue dispatch orders.
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-xs text-cyan-100">
-            <strong>Mission Commander Brief:</strong>{' '}
+          <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+            <strong>Commander Brief:</strong>{' '}
             {pipeline.dispatch.output.mission_commander_brief}
           </div>
 
@@ -50,17 +48,17 @@ export default function DispatchOrdersView({
             {pipeline.dispatch.output.deployment_orders.map((order) => (
               <article
                 key={order.order_id}
-                className="space-y-2 rounded-xl border border-slate-700 bg-slate-950/80 p-3.5 text-xs"
+                className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-slate-100">
-                    <span className="mr-2 rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-cyan-300">
+                  <div className="font-semibold text-slate-900">
+                    <span className="mr-2 rounded bg-sky-100 px-2 py-0.5 font-mono text-sky-800">
                       {order.order_id}
                     </span>
                     {order.units_assigned}x {order.unit_type}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-emerald-300">
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono font-semibold tabular-nums text-emerald-700">
                       ETA {order.route_eta_min} min
                     </span>
                     <button
@@ -69,10 +67,10 @@ export default function DispatchOrdersView({
                         onFocusMapLocation(
                           order.target_coords[0],
                           order.target_coords[1],
-                          `${order.order_id} → ${order.target_zone_id}`
+                          `${order.order_id} -> ${order.target_zone_id}`
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 text-[11px] text-cyan-300 hover:bg-cyan-500/20"
+                      className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-50"
                     >
                       <MapPin className="h-3 w-3" aria-hidden="true" />
                       View Target
@@ -80,23 +78,21 @@ export default function DispatchOrdersView({
                   </div>
                 </div>
 
-                <div className="text-slate-300">
+                <div className="text-slate-700">
                   <strong>Staging Origin:</strong> {order.origin_facility}{' '}
                   &rarr; <strong>{order.target_zone_id}</strong> (
                   {order.target_coords[0].toFixed(4)},{' '}
                   {order.target_coords[1].toFixed(4)})
                 </div>
 
-                <ul className="list-disc space-y-0.5 pl-5 text-slate-300">
+                <ul className="list-disc space-y-0.5 pl-5 text-slate-700">
                   {order.action_steps.map((stepText, idx) => (
                     <li key={idx}>{stepText}</li>
                   ))}
                 </ul>
 
-                <div className="rounded border border-slate-800 bg-slate-900/90 p-2 text-slate-300">
-                  <strong className="text-amber-300">
-                    Explainability Rationale:
-                  </strong>{' '}
+                <div className="rounded border border-slate-200 bg-white p-2.5 text-slate-700">
+                  <strong className="text-amber-700">Why this priority:</strong>{' '}
                   {order.explainability_why}
                 </div>
               </article>
@@ -104,7 +100,7 @@ export default function DispatchOrdersView({
           </div>
 
           {pipeline.dispatch.output.unmet_resource_gaps.length > 0 && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <strong>Unmet Resource Gaps:</strong>
               <ul className="mt-1 list-disc pl-5">
                 {pipeline.dispatch.output.unmet_resource_gaps.map(
@@ -116,13 +112,13 @@ export default function DispatchOrdersView({
             </div>
           )}
 
-          <div className="flex items-start gap-2.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 p-3 text-xs text-indigo-100">
+          <div className="flex items-start gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-950">
             <Satellite
-              className="mt-0.5 h-4 w-4 shrink-0 text-indigo-300"
+              className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600"
               aria-hidden="true"
             />
             <div>
-              <strong>ISRO DMSP Satellite Tasking Recommendation:</strong>{' '}
+              <strong>ISRO DMSP Satellite Tasking:</strong>{' '}
               {
                 pipeline.dispatch.output
                   .isro_satellite_tasking_recommendation

@@ -202,10 +202,15 @@ export async function POST(
     }
   }
 
-  const result = await executeRequestedMicroAgent(
-    agent as AgentName,
-    data,
-    data.gisContext as VerifiedGISContext
-  );
-  return NextResponse.json({ result });
+  try {
+    const result = await executeRequestedMicroAgent(
+      agent as AgentName,
+      data,
+      data.gisContext as VerifiedGISContext
+    );
+    return NextResponse.json({ result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Agent execution error';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
 }

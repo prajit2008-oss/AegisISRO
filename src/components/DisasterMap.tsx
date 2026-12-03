@@ -197,9 +197,9 @@ export default function DisasterMap({
       L.popup()
         .setLatLng([focusTarget.lat, focusTarget.lon])
         .setContent(
-          `<div class="text-xs font-semibold text-cyan-200">${escapeHtml(
+          `<div class="text-xs font-semibold text-sky-700">${escapeHtml(
             focusTarget.label
-          )}</div><div class="text-[11px] text-slate-300">${focusTarget.lat.toFixed(
+          )}</div><div class="text-[11px] text-slate-600">${focusTarget.lat.toFixed(
             6
           )}, ${focusTarget.lon.toFixed(6)}</div>`
         )
@@ -208,13 +208,13 @@ export default function DisasterMap({
   }, [focusTarget]);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950">
-      {/* Compact Unified Map Controls Bar */}
-      <div className="border-b border-slate-800 bg-slate-900/95 px-3 py-2.5 space-y-2">
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      {/* Compact Unified Light Map Controls Bar */}
+      <div className="border-b border-slate-200 bg-slate-50/90 px-3 py-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              <Layers className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <Layers className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
               Imagery:
             </span>
             {(
@@ -233,8 +233,8 @@ export default function DisasterMap({
                 onClick={() => setBaseLayer(id)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   !compareEnabled && baseLayer === id
-                    ? 'bg-cyan-500 font-semibold text-slate-950'
-                    : 'border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40'
+                    ? 'bg-sky-600 font-semibold text-white shadow-2xs'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40'
                 }`}
               >
                 {label}
@@ -243,12 +243,12 @@ export default function DisasterMap({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-100">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800">
               <input
                 type="checkbox"
                 checked={compareEnabled}
                 onChange={(e) => setCompareEnabled(e.target.checked)}
-                className="accent-cyan-400"
+                className="accent-sky-600"
               />
               <span>Before / After Blend</span>
             </label>
@@ -256,7 +256,7 @@ export default function DisasterMap({
               <div className="flex items-center gap-2">
                 <label
                   htmlFor="gibs-opacity-slider"
-                  className="text-xs text-slate-300 tabular-nums"
+                  className="text-xs text-slate-600 tabular-nums"
                 >
                   {Math.round(postOpacity * 100)}%
                 </label>
@@ -269,7 +269,7 @@ export default function DisasterMap({
                   value={postOpacity}
                   aria-valuetext={`${Math.round(postOpacity * 100)} percent post-disaster imagery opacity`}
                   onChange={(e) => setPostOpacity(Number(e.target.value))}
-                  className="w-24 accent-cyan-400"
+                  className="w-24 accent-sky-600"
                 />
               </div>
             )}
@@ -277,8 +277,8 @@ export default function DisasterMap({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <Eye className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+          <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <Eye className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
             Layers:
           </span>
           {(
@@ -293,7 +293,7 @@ export default function DisasterMap({
           ).map(([key, label]) => (
             <label
               key={key}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-700/80 bg-slate-800/70 px-2 py-0.5 text-[11px] text-slate-200 hover:bg-slate-800"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100"
             >
               <input
                 type="checkbox"
@@ -304,7 +304,7 @@ export default function DisasterMap({
                     [key]: e.target.checked,
                   }))
                 }
-                className="accent-cyan-400"
+                className="accent-sky-600"
               />
               <span>{label}</span>
             </label>
@@ -318,7 +318,7 @@ export default function DisasterMap({
                 13
               )
             }
-            className="ml-auto inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+            className="ml-auto inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100"
             aria-label="Re-center map on active disaster coordinates"
           >
             <Crosshair className="h-3 w-3" aria-hidden="true" />
@@ -333,33 +333,33 @@ export default function DisasterMap({
         role="region"
         aria-label="Interactive Geospatial Disaster Map"
       />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-[11px] text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Person
+            <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Person
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Vehicle
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> Vehicle
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> Building
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-600" /> Building
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{' '}
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />{' '}
             Hospital / Clear Road
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-orange-500" /> Fire &amp;
+            <span className="h-2.5 w-2.5 rounded-full bg-orange-600" /> Fire &amp;
             Rescue
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" />{' '}
+            <span className="h-2.5 w-2.5 rounded-full bg-cyan-600" />{' '}
             Flood / Hazard Zone
           </span>
         </div>
-        <span className="inline-flex items-center gap-1 text-slate-400">
-          <Navigation className="h-3 w-3 text-cyan-400" aria-hidden="true" />
-          NASA GIBS • Esri • OpenStreetMap
+        <span className="inline-flex items-center gap-1 text-slate-500">
+          <Navigation className="h-3 w-3 text-sky-600" aria-hidden="true" />
+          NASA GIBS &bull; Esri &bull; OpenStreetMap
         </span>
       </div>
       <div className="visually-hidden">

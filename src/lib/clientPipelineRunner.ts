@@ -191,12 +191,22 @@ export async function callMicroAgent<T>(
       ...extraBody,
     }),
   });
-  const json = (await res.json()) as {
-    result?: MicroAgentStepResult<T>;
-    error?: string;
-  };
-  if (!res.ok || !json.result) {
-    throw new Error(json.error ?? `Agent ${agent} returned HTTP ${res.status}`);
+
+  const rawText = await res.text();
+  let json: { result?: MicroAgentStepResult<T>; error?: string } | null = null;
+  try {
+    json = JSON.parse(rawText) as {
+      result?: MicroAgentStepResult<T>;
+      error?: string;
+    };
+  } catch {
+    throw new Error(
+      `Server returned a non-JSON response (HTTP ${res.status}). Please retry in a few seconds.`
+    );
+  }
+
+  if (!res.ok || !json?.result) {
+    throw new Error(json?.error ?? `Agent ${agent} returned HTTP ${res.status}`);
   }
   return json.result;
 }
