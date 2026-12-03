@@ -186,48 +186,48 @@ function selectIsroTasking(
   if (isFire) {
     return {
       primarySatellite: cloudy
-        ? 'EOS-04 (RISAT-1A) C-Band SAR + Smoke Penetrating Thermal'
-        : 'Resourcesat-2A / HySIS VNIR-SWIR Thermal',
-      secondarySatellite: 'Cartosat-3 (0.28m Optical Corridor Check)',
+        ? 'EOS-04 Cloud-Piercing Radar + Heat Sensor'
+        : 'Resourcesat-2A Heat & Smoke Sensor',
+      secondarySatellite: 'Cartosat-3 High-Detail Camera',
       cloudCoverPct: cloudPct,
       cloudPenetrationNeeded: cloudy,
-      sensorMode: 'Thermal Hotspot & Firebreak Burn Scar Mapping',
+      sensorMode: 'Thermal Hotspot & Fire Spread Mapping',
       swathPriorityKm2,
-      taskingRationale: `Detected ${hazard} under ${cloudPct}% cloud cover. Thermal SWIR bands pinpoint active fire fronts through smoke while Cartosat-3 confirms clear access corridors.`,
+      taskingRationale: `${hazard} reported with ${cloudPct}% cloud cover. Heat sensors track active fire edges through smoke while Cartosat-3 checks clear rescue roads.`,
       recommendedPasses: [
-        'T+00h: Thermal hotspot perimeter lock',
-        'T+06h: Downwind ember & road clearance verification',
+        'Immediate: Lock active fire boundary',
+        'In 6 hours: Check wind-driven spread and open roads',
       ],
     };
   }
 
   if (cloudy) {
     return {
-      primarySatellite: 'EOS-04 (RISAT-1A) C-Band SAR',
-      secondarySatellite: 'Resourcesat-2A LISS-IV (5.8m)',
+      primarySatellite: 'EOS-04 Cloud-Piercing Radar Satellite',
+      secondarySatellite: 'Resourcesat-2A Optical Satellite',
       cloudCoverPct: cloudPct,
       cloudPenetrationNeeded: true,
-      sensorMode: 'Fine Resolution Stripmap SAR (Cloud-Penetrating)',
+      sensorMode: 'Cloud-Piercing Flood & Terrain Radar',
       swathPriorityKm2,
-      taskingRationale: `Live cloud cover is ${cloudPct}% (>= 45% optical threshold). EOS-04 C-band SAR penetrates storm clouds to map ${hazard.toLowerCase()} footprint reliably day or night.`,
+      taskingRationale: `Skies are ${cloudPct}% cloudy, which blocks normal cameras. Radar satellite EOS-04 sees straight through storm clouds day and night to map ${hazard.toLowerCase()}.`,
       recommendedPasses: [
-        'T+00h: EOS-04 C-band SAR inundation/scarp acquisition',
-        'T+12h: Descending pass flood/debris delta check',
+        'Immediate: Capture radar map through cloud cover',
+        'In 12 hours: Check whether floodwater or debris has moved',
       ],
     };
   }
 
   return {
-    primarySatellite: 'Cartosat-3 (0.28m Panchromatic Optical)',
-    secondarySatellite: 'EOS-04 (RISAT-1A) C-Band SAR',
+    primarySatellite: 'Cartosat-3 Clear-Sky Camera Satellite',
+    secondarySatellite: 'EOS-04 Cloud-Piercing Radar Satellite',
     cloudCoverPct: cloudPct,
     cloudPenetrationNeeded: false,
-    sensorMode: 'Sub-Meter Optical Collapse & Corridor Mapping',
+    sensorMode: 'Clear-Sky High-Detail Photo Mapping',
     swathPriorityKm2,
-    taskingRationale: `Low cloud cover (${cloudPct}% < 45%) enables crisp sub-meter Cartosat-3 optical acquisition for road blockage and structural ${hazard.toLowerCase()} verification.`,
+    taskingRationale: `Skies are mostly clear (${cloudPct}% clouds), so Cartosat-3 can take sharp overhead photos to spot blocked roads and ${hazard.toLowerCase()} damage.`,
     recommendedPasses: [
-      'T+00h: Cartosat-3 0.28m optical nadir strip',
-      'T+12h: Resourcesat-2A moisture/turbidity sweep',
+      'Immediate: Capture clear overhead road & damage photos',
+      'In 12 hours: Follow-up check on water drainage',
     ],
   };
 }
@@ -270,56 +270,56 @@ function runAgent5Audit(params: {
     (o) => !allowedKeys.has(o.resourceKey)
   );
   checks.push({
-    checkName: 'Hazard-to-Unit Coupling',
+    checkName: 'Right Equipment for Disaster',
     passed: badOrders.length === 0,
     detail:
       badOrders.length === 0
-        ? `All ${dispatch.orders.length} order(s) strictly match ${vision.hazardType} doctrine.`
-        : `Mismatched units for ${vision.hazardType}: ${badOrders.map((b) => b.unitType).join(', ')}`,
+        ? `All ${dispatch.orders.length} rescue team order(s) fit a ${vision.hazardType}.`
+        : `Wrong equipment for ${vision.hazardType}: ${badOrders.map((b) => b.unitType).join(', ')}`,
   });
-  if (badOrders.length > 0) flags.push('Hazard/unit mismatch detected');
+  if (badOrders.length > 0) flags.push('Equipment mismatch');
 
-  // Check 2: Every originHubName exists in prioritizedHubs (zero hallucinated hospitals)
+  // Check 2: Every originHubName exists in prioritizedHubs (zero invented hospitals)
   const hubNames = new Set(geospatial.prioritizedHubs.map((h) => h.name));
   const fallbackName = 'District Emergency Staging Point';
   const inventedHubs = dispatch.orders.filter(
     (o) => !hubNames.has(o.originHubName) && o.originHubName !== fallbackName
   );
   checks.push({
-    checkName: 'Real Facility Grounding',
+    checkName: 'Real Map Locations Used',
     passed: inventedHubs.length === 0,
     detail:
       inventedHubs.length === 0
-        ? '100% of dispatch origins verified in live/baseline hub directory.'
-        : `Unverified hub references: ${inventedHubs.map((h) => h.originHubName).join(', ')}`,
+        ? 'Every dispatch order starts from a real mapped station or hospital.'
+        : `Unverified location names: ${inventedHubs.map((h) => h.originHubName).join(', ')}`,
   });
-  if (inventedHubs.length > 0) flags.push('Invented dispatch hub detected');
+  if (inventedHubs.length > 0) flags.push('Unverified station name');
 
   // Check 3: Shortage arithmetic exactness
   const badMath = dispatch.shortages.filter(
     (s) => s.deficit !== s.required - s.available || s.deficit <= 0
   );
   checks.push({
-    checkName: 'Resource Shortage Arithmetic',
+    checkName: 'Shortage Count Check',
     passed: badMath.length === 0,
     detail:
       badMath.length === 0
-        ? `${dispatch.shortages.length} shortage check(s) verified mathematically.`
-        : 'Deficit math mismatch found.',
+        ? `Equipment counts and deficits match accurately (${dispatch.shortages.length} shortage notice(s)).`
+        : 'Shortage count does not match inventory math.',
   });
-  if (badMath.length > 0) flags.push('Shortage arithmetic mismatch');
+  if (badMath.length > 0) flags.push('Shortage math mismatch');
 
   // Check 4: ISRO Cloud-Cover Synchronization
   const expectedSar = geospatial.weather.cloudCoverPct >= 45;
   const isroMatch = isro.cloudPenetrationNeeded === expectedSar;
   checks.push({
-    checkName: 'ISRO Cloud-Cover Synchronization',
+    checkName: 'Satellite Fits Sky Weather',
     passed: isroMatch,
     detail: isroMatch
-      ? `ISRO sensor aligns cleanly with ${geospatial.weather.cloudCoverPct}% live cloud cover.`
-      : 'Cloud-penetration flag disagrees with weather telemetry.',
+      ? `Satellite type matches current ${geospatial.weather.cloudCoverPct}% cloud cover.`
+      : 'Satellite choice does not match sky cloud cover.',
   });
-  if (!isroMatch) flags.push('ISRO cloud flag mismatch');
+  if (!isroMatch) flags.push('Satellite weather mismatch');
 
   // Check 5: Flood/Cyclone Elevation Refuge Check (when DEM data is available)
   if (
@@ -336,12 +336,12 @@ function runAgent5Audit(params: {
       );
     });
     checks.push({
-      checkName: 'Flood Elevation Refuge Safety',
+      checkName: 'High-Ground Flood Safety',
       passed: lowHubs.length === 0,
       detail:
         lowHubs.length === 0
-          ? `All dispatch staging hubs sit safely above deep inundation basin (incident DEM ${geospatial.hydrology.elevationM}m ASL).`
-          : `${lowHubs.length} staging hub(s) sit >= 4m lower than incident basin — verify local road passability.`,
+          ? `Chosen rescue hubs sit on safe ground relative to the incident area (${geospatial.hydrology.elevationM}m height).`
+          : `${lowHubs.length} hub(s) sit >= 4m lower than the flood spot — verify dry road access.`,
     });
   }
 
@@ -355,8 +355,8 @@ function runAgent5Audit(params: {
     consistencyChecks: checks,
     summary:
       flags.length === 0
-        ? `Verified 100% cross-agent grounding across ${checks.length} automated invariants for ${vision.hazardType}.`
-        : `Audit flagged ${flags.length} issue(s) across cross-agent outputs.`,
+        ? `All ${checks.length} safety and accuracy checks passed for ${vision.hazardType}.`
+        : `Found ${flags.length} item(s) that need manual commander review.`,
   };
 }
 
@@ -480,13 +480,13 @@ export async function POST(req: NextRequest) {
             hazardCoveragePct: 0,
             exposedPeopleEstimate: 0,
             exposedVehiclesEstimate: 0,
-            summary: `Telemetry-only operational baseline for ${input.zoneName} (${input.defaultHazard}). No photo/video uploaded—visual confidence is 0% until imagery is attached.`,
-            timelineProgression: 'No video keyframes submitted; dispatching from physical weather, GloFAS flood, and DEM terrain telemetry.',
+            summary: `No photo or video uploaded yet for ${input.zoneName}. Risk level is based on live weather and river flood data.`,
+            timelineProgression: 'Waiting for field photo or video upload to spot people and blocked roads.',
             affectedInfrastructure: [],
-            recommendedImmediateAction: `Verify conditions on ground or upload drone/citizen media in Visual Intel for live object detection.`,
+            recommendedImmediateAction: `Check nearest hubs and upload a photo or clip in Photos & Video if available.`,
             detections: [],
             framesAnalyzed: 0,
-            engineUsed: 'Telemetry Baseline (No Imagery)',
+            engineUsed: 'Live Area Data',
             avgMotionScore: 0,
             isTelemetryOnly: true,
           };
@@ -498,10 +498,10 @@ export async function POST(req: NextRequest) {
           latencyMs: Math.max(1, Date.now() - t1),
           engineUsed: visionResult.engineUsed,
           handoffSummary: visionResult.isTelemetryOnly
-            ? `No media uploaded • Telemetry assessment (${visionResult.hazardType})`
+            ? `No media yet — using weather (${visionResult.hazardType})`
             : visionResult.isDisaster
-              ? `${visionResult.hazardType} (${visionResult.severity}) • ${visionResult.detections.length} bounding boxes`
-              : 'Non-disaster media rejected',
+              ? `${visionResult.hazardType} (${visionResult.severity}) • ${visionResult.detections.length} items spotted`
+              : 'Not a disaster — stopped false alarm',
           payload: visionResult,
         });
 
@@ -590,15 +590,15 @@ export async function POST(req: NextRequest) {
           routes,
           hubsSource: baseTelemetry.hubsSource,
           routingSource: baseTelemetry.routingSource,
-          geospatialSummary: `${prioritizedHubs.length} hubs ranked for ${effectiveHazard} (${baseTelemetry.routingSource}). Top hub: ${prioritizedHubs[0]?.name ?? 'District Perimeter'} (${prioritizedHubs[0]?.distanceKm ?? 0} km, ~${prioritizedHubs[0]?.etaMin ?? 0} min).`,
+          geospatialSummary: `${prioritizedHubs.length} nearby rescue hubs found. Closest match: ${prioritizedHubs[0]?.name ?? 'Local Hub'} (${prioritizedHubs[0]?.distanceKm ?? 0} km, ~${prioritizedHubs[0]?.etaMin ?? 0} min).`,
         };
 
         emit({
           type: 'agent_complete',
           agentId: 'geospatial',
           latencyMs: Math.max(1, Date.now() - t2),
-          engineUsed: `${baseTelemetry.weather.source} + ${baseTelemetry.routingSource}`,
-          handoffSummary: `${prioritizedHubs.length} hubs • DEM ${baseTelemetry.hydrology.elevationM ?? '—'}m • ${baseTelemetry.weather.cloudCoverPct}% clouds`,
+          engineUsed: baseTelemetry.routingSource,
+          handoffSummary: `${prioritizedHubs.length} rescue hubs • ${baseTelemetry.weather.cloudCoverPct}% cloudy`,
           payload: geoResult,
         });
 

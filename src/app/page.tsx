@@ -41,43 +41,43 @@ type TabId = 'map' | 'vision' | 'dispatch' | 'isro';
 const INITIAL_TRACE: AgentTraceItem[] = [
   {
     agentId: 'vision',
-    title: 'Vision Analyst',
+    title: 'Check Photo/Video',
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'Extracts 2D boxes & hazard',
+    handoffSummary: 'Looks for damage & people',
   },
   {
     agentId: 'geospatial',
-    title: 'Geo & Telemetry',
+    title: 'Weather & Roads',
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'OSRM roads, DEM & GloFAS',
+    handoffSummary: 'Finds nearest rescue hubs',
   },
   {
     agentId: 'dispatch',
-    title: 'Rescue Dispatch',
+    title: 'Plan Rescue',
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'Matches units & shortages',
+    handoffSummary: 'Picks right teams & gear',
   },
   {
     agentId: 'isro',
-    title: 'ISRO Tasking',
+    title: 'Pick Satellite',
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'Selects SAR vs optical mode',
+    handoffSummary: 'Radar vs camera by sky',
   },
   {
     agentId: 'audit',
-    title: 'Grounding Audit',
+    title: 'Safety Check',
     status: 'idle',
     latencyMs: 0,
     engineUsed: '',
-    handoffSummary: 'Verifies math & refuge safety',
+    handoffSummary: 'Double-checks all counts',
   },
 ];
 
@@ -97,7 +97,7 @@ function buildInitialTelemetry(): TelemetryResponse {
       forecastRain6hMm: 0.0,
       forecastMaxWind6hKmh: 16.0,
       precipitation24hMm: 0.0,
-      condition: 'Initializing Live Feed...',
+      condition: 'Checking live weather...',
       source: 'Regional Baseline',
       updatedAt: new Date().toISOString(),
     },
@@ -107,7 +107,7 @@ function buildInitialTelemetry(): TelemetryResponse {
       riverMedianM3s: null,
       floodRatio: null,
       floodRiskBand: 'Unavailable',
-      source: 'Syncing DEM & GloFAS...',
+      source: 'Checking river level...',
     },
     hubs,
     hubsSource: 'Verified Baseline Directory',
@@ -121,7 +121,7 @@ function makeIncidentId(): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
-  return `DEOC-${y}${m}${d}-01`;
+  return `AEGIS-${y}${m}${d}`;
 }
 
 export default function AegisCommandWorkspace() {
@@ -141,7 +141,7 @@ export default function AegisCommandWorkspace() {
 
   const [incidentMeta, setIncidentMeta] = useState<IncidentMetadata>(() => ({
     incidentId: makeIncidentId(),
-    dutyOfficer: 'DEOC Duty Commander',
+    dutyOfficer: 'Duty Commander',
     incidentStatus: 'Reported',
     fieldNotes: '',
   }));
@@ -168,7 +168,7 @@ export default function AegisCommandWorkspace() {
   const [inventory, setInventory] =
     useState<ResourceInventory>(DEFAULT_INVENTORY);
 
-  // 5-Agent streaming state
+  // 5-Step automatic check state
   const [agentSteps, setAgentSteps] =
     useState<AgentTraceItem[]>(INITIAL_TRACE);
   const [vision, setVision] = useState<VisionAgentOutput | null>(null);
@@ -209,7 +209,6 @@ export default function AegisCommandWorkspace() {
     };
   }, [mediaPreviewUrl]);
 
-  // Fetch NASA EONET live active disasters cleanly on startup
   useEffect(() => {
     let active = true;
     fetch('/api/events')
@@ -227,7 +226,6 @@ export default function AegisCommandWorkspace() {
     };
   }, []);
 
-  // Fetch synchronized Open-Meteo + GloFAS + DEM + OSRM telemetry on zone/pin change
   const refreshTelemetry = useCallback(
     async (coords: Coordinates, zName: string, hazard: HazardType) => {
       setIsLoadingTelemetry(true);
@@ -246,7 +244,7 @@ export default function AegisCommandWorkspace() {
           setTelemetry(data);
         }
       } catch {
-        // Retain current telemetry cleanly if offline
+        // Keep current telemetry if offline
       } finally {
         setIsLoadingTelemetry(false);
       }
@@ -289,7 +287,7 @@ export default function AegisCommandWorkspace() {
   const handleSelectLiveEvent = (event: LiveDisasterEvent) => {
     setSelectedPresetId('custom-pin');
     setCenter({ lat: event.lat, lon: event.lon });
-    setZoneName(`${event.title} (NASA EONET)`);
+    setZoneName(event.title);
     setDefaultHazard(event.hazardType);
     resetPipelineOutputs();
   };
@@ -322,7 +320,7 @@ export default function AegisCommandWorkspace() {
       setActiveTab('vision');
     } catch (err) {
       setMediaError(
-        err instanceof Error ? err.message : 'Unable to process media file.'
+        err instanceof Error ? err.message : 'Unable to read this file.'
       );
     } finally {
       setIsProcessingMedia(false);
@@ -382,7 +380,7 @@ export default function AegisCommandWorkspace() {
       if (!response.ok || !response.body) {
         const text = await response.text().catch(() => '');
         throw new Error(
-          text || `Pipeline request failed with HTTP ${response.status}`
+          text || `Check failed with HTTP ${response.status}`
         );
       }
 
@@ -395,7 +393,7 @@ export default function AegisCommandWorkspace() {
           setAgentSteps((prev) =>
             prev.map((step) =>
               step.agentId === evt.agentId
-                ? { ...step, status: 'running', handoffSummary: 'Executing...' }
+                ? { ...step, status: 'running', handoffSummary: 'Working...' }
                 : step
             )
           );
@@ -472,7 +470,7 @@ export default function AegisCommandWorkspace() {
       }
     } catch (err) {
       setPipelineError(
-        err instanceof Error ? err.message : '5-Agent execution error.'
+        err instanceof Error ? err.message : 'Something went wrong while running checks.'
       );
       setAgentSteps((prev) =>
         prev.map((step) =>
@@ -501,25 +499,31 @@ export default function AegisCommandWorkspace() {
   };
 
   const tabs: { id: TabId; label: string; badge?: string }[] = [
-    { id: 'map', label: 'Situation Map', badge: `${telemetry.hubs.length} hubs` },
+    { id: 'map', label: 'Map & Weather', badge: `${telemetry.hubs.length} nearby` },
     {
       id: 'vision',
-      label: 'Visual Intel',
+      label: 'Photos & Video',
       badge: vision
-        ? `${vision.detections.length} boxes`
+        ? `${vision.detections.length} spotted`
         : frames.length > 0
           ? `${frames.length} frames`
           : undefined,
     },
     {
       id: 'dispatch',
-      label: 'Rescue Dispatch',
-      badge: dispatch ? `${dispatch.orders.length} orders` : undefined,
+      label: 'Rescue Plan',
+      badge: dispatch ? `${dispatch.orders.length} teams` : undefined,
     },
     {
       id: 'isro',
-      label: 'ISRO & Audit',
-      badge: audit ? audit.auditorVerdict : undefined,
+      label: 'Satellite & Checks',
+      badge: audit
+        ? audit.auditorVerdict === 'VERIFIED'
+          ? 'Passed'
+          : audit.auditorVerdict === 'NON_DISASTER_HALT'
+            ? 'Stopped'
+            : 'Review'
+        : undefined,
     },
   ];
 
@@ -551,7 +555,6 @@ export default function AegisCommandWorkspace() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <TopCommandBar
-        incidentId={incidentMeta.incidentId}
         presets={ZONE_PRESETS}
         selectedPresetId={selectedPresetId}
         center={center}
@@ -575,7 +578,7 @@ export default function AegisCommandWorkspace() {
             role="alert"
             className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
           >
-            Pipeline Error: {pipelineError}
+            Error: {pipelineError}
           </div>
         )}
 
@@ -583,7 +586,7 @@ export default function AegisCommandWorkspace() {
         <div className="rounded-t-xl border-x border-t border-b border-slate-200 bg-white px-2 pt-1">
           <div
             role="tablist"
-            aria-label="Command workspace panels"
+            aria-label="Disaster dashboard sections"
             className="aegis-tablist gap-1"
           >
             {tabs.map((tab, idx) => {
@@ -646,7 +649,6 @@ export default function AegisCommandWorkspace() {
               mediaPreviewUrl={mediaPreviewUrl}
               frames={frames}
               totalBytes={totalBytes}
-              avgMotionScore={avgMotionScore}
               mediaError={mediaError}
               isProcessingMedia={isProcessingMedia}
               vision={vision}

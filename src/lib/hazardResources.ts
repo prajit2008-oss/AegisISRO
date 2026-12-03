@@ -355,16 +355,20 @@ export function buildCoupledDispatchPlan(params: {
     : baseMultiplier;
 
   const riskFormulaBreakdown: string[] = [
-    `Severity (${sev}): +${sevBase} pts`,
-    `Current Weather (Rain ${weather.precipitationMm}mm, Wind ${weather.windSpeedKmh}km/h): +${rainScore + windScore} pts`,
-    `6h Rain Trajectory (+${weather.forecastRain6hMm}mm expected): +${forecastScore} pts`,
+    `Hazard level: ${sev}`,
+    `Current weather: ${weather.precipitationMm}mm rain, ${weather.windSpeedKmh} km/h wind`,
+    ...(weather.forecastRain6hMm > 0
+      ? [`Rain coming in next 6 hours: +${weather.forecastRain6hMm}mm`]
+      : []),
     ...(floodScore > 0
-      ? [`GloFAS River Band (${hydrology?.floodRiskBand}): +${floodScore} pts`]
+      ? [`River flood alert: ${hydrology?.floodRiskBand}`]
       : []),
     ...(peopleWeight > 0
-      ? [`Exposed People Visual Count (~${peopleCount}): +${peopleWeight} pts`]
-      : [`Telemetry Mode: 0 assumed headcount until imagery uploaded`]),
-    `Demand Multiplier: ${multiplier.toFixed(2)}x${weatherEscalationApplied ? ' (Weather/Flood Buffer Active)' : ''}`,
+      ? [`People spotted in media: ~${peopleCount}`]
+      : [`No media uploaded yet (using weather & river data)`]),
+    ...(weatherEscalationApplied
+      ? [`Extra backup teams added due to heavy rain/flood warning`]
+      : []),
   ];
 
   const fallbackHub: EmergencyHub = hubs[0] ?? {

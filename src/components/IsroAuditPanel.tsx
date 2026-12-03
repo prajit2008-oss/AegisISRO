@@ -22,40 +22,43 @@ export function IsroAuditPanel({ isro, audit }: IsroAuditPanelProps) {
       <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
         <Satellite className="mx-auto h-8 w-8 text-slate-400" />
         <h2 className="mt-3 text-sm font-semibold text-slate-900">
-          ISRO DMSP Tasking &amp; Grounding Audit
+          Satellite Selection &amp; Safety Checks
         </h2>
         <p className="mt-1 text-xs text-slate-500">
-          Click <span className="font-semibold text-sky-700">Run 5-Agent Pipeline</span> above to
-          compute cloud-gated ISRO satellite tasking and cross-agent mathematical verification.
+          Click <span className="font-semibold text-sky-700">Analyze &amp; Plan Rescue</span> above to
+          see which ISRO satellite fits today&apos;s sky and verify the rescue plan.
         </p>
       </div>
     );
   }
 
+  let verdictText = `All Checks Passed (${audit.groundedScorePct}%)`;
   let verdictColor = 'border-emerald-200 bg-emerald-50 text-emerald-800';
   let VerdictIcon = CheckCircle2;
   if (audit.auditorVerdict === 'NON_DISASTER_HALT') {
+    verdictText = 'Stopped (Not a Disaster)';
     verdictColor = 'border-rose-200 bg-rose-50 text-rose-800';
     VerdictIcon = XCircle;
   } else if (audit.auditorVerdict === 'WARNING') {
+    verdictText = `Needs Review (${audit.groundedScorePct}%)`;
     verdictColor = 'border-amber-200 bg-amber-50 text-amber-800';
     VerdictIcon = AlertTriangle;
   }
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      {/* Agent 4: ISRO Satellite Tasking */}
+      {/* Satellite Plan */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700">
-              Agent 4 • ISRO DMSP Satellite Tasking
+              ISRO Satellite Plan
             </span>
             <h2 className="mt-0.5 text-base font-bold text-slate-900">
               {isro.primarySatellite}
             </h2>
             <p className="text-xs text-slate-500">
-              Backup Constellation: {isro.secondarySatellite}
+              Backup: {isro.secondarySatellite}
             </p>
           </div>
           <span
@@ -70,84 +73,86 @@ export function IsroAuditPanel({ isro, audit }: IsroAuditPanelProps) {
             ) : (
               <Cloud className="h-3.5 w-3.5" />
             )}
-            {isro.cloudPenetrationNeeded ? 'All-Weather SAR' : 'Optical + Thermal'}
+            {isro.cloudPenetrationNeeded ? 'Cloud-Piercing Radar' : 'Clear-Sky Camera'}
           </span>
         </div>
 
         <div className="mt-4 grid grid-cols-3 gap-2.5">
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-            <div className="text-[11px] text-slate-500">Live Cloud Cover</div>
+            <div className="text-[11px] text-slate-500">Sky Clouds</div>
             <div className="mt-0.5 text-sm font-bold text-slate-900">
               {isro.cloudCoverPct}%
             </div>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-            <div className="text-[11px] text-slate-500">Sensor Mode</div>
-            <div className="mt-0.5 truncate text-sm font-bold text-slate-900">
-              {isro.sensorMode}
+            <div className="text-[11px] text-slate-500">Scan Type</div>
+            <div className="mt-0.5 truncate text-xs font-bold text-slate-900">
+              {isro.cloudPenetrationNeeded ? 'Radar Scan' : 'Clear Photo'}
             </div>
           </div>
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-            <div className="text-[11px] text-slate-500">Priority Swath</div>
+            <div className="text-[11px] text-slate-500">Area Covered</div>
             <div className="mt-0.5 text-sm font-bold text-slate-900">
-              {isro.swathPriorityKm2} km²
+              {isro.swathPriorityKm2} sq km
             </div>
           </div>
         </div>
 
         <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
           <div className="text-xs font-semibold text-slate-800">
-            Tasking Decision Rationale
+            Why This Satellite Was Picked
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">
             {isro.taskingRationale}
           </p>
         </div>
 
-        <div className="mt-4">
-          <div className="text-xs font-semibold text-slate-800">
-            Recommended Orbital Passes &amp; Products
+        {isro.recommendedPasses.length > 0 && (
+          <div className="mt-4">
+            <div className="text-xs font-semibold text-slate-800">
+              Planned Satellite Passes
+            </div>
+            <ul className="mt-1.5 space-y-1.5">
+              {isro.recommendedPasses.map((passText, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2 rounded-md border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700"
+                >
+                  <Satellite className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" />
+                  <span>{passText}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="mt-1.5 space-y-1.5">
-            {isro.recommendedPasses.map((passText, idx) => (
-              <li
-                key={idx}
-                className="flex items-start gap-2 rounded-md border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700"
-              >
-                <Satellite className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" />
-                <span>{passText}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        )}
       </section>
 
-      {/* Agent 5: Hallucination & Consistency Audit */}
+      {/* Safety & Accuracy Checks */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-              Agent 5 • Cross-Agent Verification
+              Safety &amp; Accuracy Checks
             </span>
             <h2 className="mt-0.5 text-base font-bold text-slate-900">
-              Grounding &amp; Hallucination Audit
+              Automatic Plan Verification
             </h2>
             <p className="text-xs text-slate-500">
-              Deterministic check across Vision, Map Telemetry &amp; Dispatch
+              Confirms equipment, map locations, and weather match cleanly
             </p>
           </div>
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${verdictColor}`}
           >
             <VerdictIcon className="h-3.5 w-3.5" />
-            {audit.auditorVerdict} ({audit.groundedScorePct}%)
+            {verdictText}
           </span>
         </div>
 
         <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            Audit Summary
+            Result
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">
             {audit.summary}
@@ -156,7 +161,7 @@ export function IsroAuditPanel({ isro, audit }: IsroAuditPanelProps) {
 
         <div className="mt-4 space-y-2">
           <div className="text-xs font-semibold text-slate-800">
-            Verification Checks
+            What Was Verified
           </div>
           {audit.consistencyChecks.map((check, idx) => (
             <div
@@ -181,7 +186,7 @@ export function IsroAuditPanel({ isro, audit }: IsroAuditPanelProps) {
         {audit.hallucinationFlags.length > 0 && (
           <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
             <div className="text-xs font-semibold text-rose-800">
-              Audit Flags Raised
+              Items Needing Review
             </div>
             <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-rose-700">
               {audit.hallucinationFlags.map((flag, idx) => (

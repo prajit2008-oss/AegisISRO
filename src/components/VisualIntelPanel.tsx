@@ -23,7 +23,6 @@ interface VisualIntelPanelProps {
   mediaPreviewUrl: string | null;
   frames: ExtractedKeyframe[];
   totalBytes: number;
-  avgMotionScore: number;
   mediaError: string | null;
   isProcessingMedia: boolean;
   vision: VisionAgentOutput | null;
@@ -37,7 +36,6 @@ export function VisualIntelPanel({
   mediaPreviewUrl,
   frames,
   totalBytes,
-  avgMotionScore,
   mediaError,
   isProcessingMedia,
   vision,
@@ -104,7 +102,7 @@ export function VisualIntelPanel({
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      {/* Left: Upload + Canvas Viewer + 8-Keyframe Filmstrip */}
+      {/* Left: Upload + Frame Viewer */}
       <section className="space-y-4 lg:col-span-7">
         <div
           onDragOver={(e) => {
@@ -139,14 +137,14 @@ export function VisualIntelPanel({
                 <h2 className="text-sm font-semibold text-slate-900">
                   {mediaFileName
                     ? mediaFileName
-                    : 'Upload Drone / Ground Photo or Video'}
+                    : 'Upload Disaster Photo or Video'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {frames.length > 0
-                    ? `${frames.length} keyframe(s) extracted (${(
+                    ? `Ready: ${frames.length} clear photo frame(s) (${(
                         totalBytes / 1024
-                      ).toFixed(0)} KB total, avg motion ${avgMotionScore}/100)`
-                    : 'Browser extracts up to 8 sharp keyframes (< 900 KB) — zero large server uploads.'}
+                      ).toFixed(0)} KB)`
+                    : 'Pick any JPG, PNG, or MP4 clip. Key frames are picked automatically.'}
                 </p>
               </div>
             </div>
@@ -158,7 +156,7 @@ export function VisualIntelPanel({
                 onClick={() => fileInputRef.current?.click()}
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
               >
-                {isProcessingMedia ? 'Extracting...' : 'Choose Media'}
+                {isProcessingMedia ? 'Reading...' : 'Choose File'}
               </button>
               {frames.length > 0 && (
                 <button
@@ -192,12 +190,12 @@ export function VisualIntelPanel({
               )}
               <span>
                 {activeFrame
-                  ? `Keyframe ${activeFrame.index + 1}/${frames.length} @ ${activeFrame.timestampSec.toFixed(1)}s`
-                  : 'Visual Frame Preview'}
+                  ? `Frame ${activeFrame.index + 1} of ${frames.length} (${activeFrame.timestampSec.toFixed(1)}s)`
+                  : 'Photo & Video Preview'}
               </span>
-              {activeFrame && (
-                <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-mono text-slate-700">
-                  {frameDetections.length} boxes
+              {activeFrame && frameDetections.length > 0 && (
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                  {frameDetections.length} spotted
                 </span>
               )}
             </div>
@@ -215,7 +213,7 @@ export function VisualIntelPanel({
                           : 'text-slate-600'
                       }`}
                     >
-                      AI Boxes
+                      Frames
                     </button>
                     <button
                       type="button"
@@ -226,7 +224,7 @@ export function VisualIntelPanel({
                           : 'text-slate-600'
                       }`}
                     >
-                      Play Video
+                      Watch Video
                     </button>
                   </div>
                 )}
@@ -241,7 +239,7 @@ export function VisualIntelPanel({
                   ) : (
                     <EyeOff className="h-3.5 w-3.5 text-slate-400" />
                   )}
-                  <span>{showBoxes ? 'Boxes On' : 'Boxes Off'}</span>
+                  <span>{showBoxes ? 'Hide Boxes' : 'Show Boxes'}</span>
                 </button>
               </div>
             )}
@@ -252,7 +250,7 @@ export function VisualIntelPanel({
               <div className="p-8 text-center text-slate-300">
                 <Layers className="mx-auto h-8 w-8 text-slate-400" />
                 <p className="mt-2 text-xs font-medium">
-                  No media loaded yet. Drop an MP4/JPG clip to enable AI object detection.
+                  Upload a photo or video above so the AI can spot damage and people.
                 </p>
               </div>
             ) : viewMode === 'video' && mediaPreviewUrl ? (
@@ -271,7 +269,7 @@ export function VisualIntelPanel({
             )}
           </div>
 
-          {/* Box Color Legend */}
+          {/* Color Legend */}
           {frames.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-white px-4 py-1.5 text-[10px] font-medium text-slate-600">
               <span className="inline-flex items-center gap-1">
@@ -281,15 +279,15 @@ export function VisualIntelPanel({
                 <span className="h-2.5 w-2.5 rounded-xs bg-amber-600" /> Vehicle
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-sky-600" /> Active Hazard
+                <span className="h-2.5 w-2.5 rounded-xs bg-sky-600" /> Danger Area
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-indigo-600" /> Structure
+                <span className="h-2.5 w-2.5 rounded-xs bg-indigo-600" /> Building
               </span>
             </div>
           )}
 
-          {/* 8-Keyframe Filmstrip */}
+          {/* Filmstrip */}
           {frames.length > 0 && (
             <div className="border-t border-slate-200 bg-slate-50 p-3">
               <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
@@ -316,7 +314,7 @@ export function VisualIntelPanel({
                       <div className="relative aspect-video w-full bg-slate-900">
                         <NextImage
                           src={frame.dataUrl}
-                          alt={`Keyframe ${frame.index + 1}`}
+                          alt={`Frame ${frame.index + 1}`}
                           fill
                           unoptimized
                           className="object-cover"
@@ -327,9 +325,8 @@ export function VisualIntelPanel({
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center justify-between px-1.5 py-1 text-[10px] font-mono text-slate-600">
-                        <span>{frame.timestampSec.toFixed(1)}s</span>
-                        <span>M:{frame.motionScore}</span>
+                      <div className="px-1.5 py-1 text-center text-[10px] font-mono text-slate-600">
+                        {frame.timestampSec.toFixed(1)}s
                       </div>
                     </button>
                   );
@@ -340,14 +337,14 @@ export function VisualIntelPanel({
         </div>
       </section>
 
-      {/* Right: Agent 1 Assessment & Detection Chips */}
+      {/* Right: Plain Summary & Spotted Items */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
         <div className="border-b border-slate-100 pb-3">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700">
-            Agent 1 • Multimodal Vision Assessment
+            Visual Check Result
           </span>
           <h2 className="mt-0.5 text-base font-bold text-slate-900">
-            Detected Hazard, Impact &amp; Object Boxes
+            What We Found in the Media
           </h2>
         </div>
 
@@ -355,24 +352,24 @@ export function VisualIntelPanel({
           <div className="py-10 text-center">
             <ImageIcon className="mx-auto h-8 w-8 text-slate-300" />
             <p className="mt-2 text-xs text-slate-500">
-              Upload a photo/video and click{' '}
+              Upload a photo or video and click{' '}
               <span className="font-semibold text-sky-700">
-                Run 5-Agent Pipeline
+                Analyze &amp; Plan Rescue
               </span>{' '}
-              to receive Gemini 2D bounding boxes and strict hazard classification.
+              to see what the AI spots.
             </p>
           </div>
         ) : !vision.isDisaster ? (
           <div className="mt-4 space-y-3 rounded-xl border border-rose-200 bg-rose-50 p-4">
             <div className="flex items-center gap-2 text-sm font-bold text-rose-800">
               <AlertOctagon className="h-5 w-5 text-rose-600" />
-              Non-Disaster Media Rejected
+              No Disaster Seen in File
             </div>
             <p className="text-xs leading-relaxed text-rose-700">
               {vision.rejectionReason || vision.summary}
             </p>
             <div className="rounded-lg bg-white/80 px-3 py-2 text-[11px] font-medium text-rose-800">
-              Rescue dispatch orders were automatically halted (0 units allocated) to prevent false-alarm resource waste.
+              No rescue teams were sent out so resources stay free for real emergencies.
             </div>
           </div>
         ) : (
@@ -381,9 +378,9 @@ export function VisualIntelPanel({
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <div>
-                  <div className="font-bold">Telemetry-Only Mode (No Imagery)</div>
+                  <div className="font-bold">No Photo or Video Added Yet</div>
                   <p className="mt-0.5 text-[11px] text-amber-800">
-                    Visual confidence is 0% because no field photo or drone video was attached. Severity reflects live Open-Meteo weather and GloFAS river telemetry only.
+                    The danger level below comes from live weather and river data. Upload a photo or video clip for visual proof.
                   </p>
                 </div>
               </div>
@@ -395,55 +392,55 @@ export function VisualIntelPanel({
                 {vision.hazardType}
               </span>
               <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
-                Severity: {vision.severity}
+                Level: {vision.severity}
               </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                {vision.isTelemetryOnly
-                  ? 'Visual Conf: 0% (No Media)'
-                  : `Confidence ${vision.confidencePct}%`}
-              </span>
+              {!vision.isTelemetryOnly && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                  {vision.confidencePct}% Sure
+                </span>
+              )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Hazard Coverage</div>
+                <div className="text-[11px] text-slate-500">Area Covered</div>
                 <div className="text-sm font-bold text-slate-900">
                   {vision.hazardCoveragePct}%
                 </div>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Exposed People</div>
+                <div className="text-[11px] text-slate-500">People Seen</div>
                 <div className="text-sm font-bold text-slate-900">
-                  {vision.isTelemetryOnly ? 'N/A (No media)' : `~${vision.exposedPeopleEstimate}`}
+                  {vision.isTelemetryOnly ? 'No photo yet' : `~${vision.exposedPeopleEstimate}`}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Exposed Vehicles</div>
+                <div className="text-[11px] text-slate-500">Vehicles Seen</div>
                 <div className="text-sm font-bold text-slate-900">
-                  {vision.isTelemetryOnly ? 'N/A (No media)' : `~${vision.exposedVehiclesEstimate}`}
+                  {vision.isTelemetryOnly ? 'No photo yet' : `~${vision.exposedVehiclesEstimate}`}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                <div className="text-[11px] text-slate-500">Motion Index</div>
+                <div className="text-[11px] text-slate-500">Frames Checked</div>
                 <div className="text-sm font-bold text-slate-900">
-                  {vision.avgMotionScore}/100
+                  {vision.framesAnalyzed}
                 </div>
               </div>
             </div>
 
             <div className="space-y-2 text-xs">
               <div>
-                <span className="font-semibold text-slate-800">Assessment: </span>
+                <span className="font-semibold text-slate-800">Summary: </span>
                 <span className="text-slate-600">{vision.summary}</span>
               </div>
               <div>
-                <span className="font-semibold text-slate-800">Timeline: </span>
+                <span className="font-semibold text-slate-800">What Changed: </span>
                 <span className="text-slate-600">
                   {vision.timelineProgression}
                 </span>
               </div>
               <div className="rounded-lg border border-sky-100 bg-sky-50/70 p-2.5 text-sky-900">
-                <span className="font-semibold">Immediate Action: </span>
+                <span className="font-semibold">Do Right Now: </span>
                 {vision.recommendedImmediateAction}
               </div>
             </div>
@@ -451,7 +448,7 @@ export function VisualIntelPanel({
             {vision.affectedInfrastructure.length > 0 && (
               <div>
                 <div className="text-xs font-semibold text-slate-800">
-                  Affected Infrastructure
+                  Affected Places &amp; Roads
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {vision.affectedInfrastructure.map((item, idx) => (
@@ -468,11 +465,11 @@ export function VisualIntelPanel({
 
             <div>
               <div className="text-xs font-semibold text-slate-800">
-                2D Object Bounding Boxes ({vision.detections.length})
+                Spotted Items ({vision.detections.length}) — Click to view
               </div>
               {vision.detections.length === 0 ? (
                 <p className="mt-1 text-xs text-slate-500">
-                  No distinct bounding boxes returned for current input.
+                  No separate object boxes drawn yet.
                 </p>
               ) : (
                 <div className="mt-1.5 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-1">
@@ -496,7 +493,7 @@ export function VisualIntelPanel({
                       >
                         <span className="font-semibold">{det.label}</span>{' '}
                         <span className="text-slate-400">
-                          F{det.frameIndex + 1} · {det.confidencePct}%
+                          Photo {det.frameIndex + 1}
                         </span>
                       </button>
                     );

@@ -3,9 +3,9 @@ import 'leaflet/dist/leaflet.css';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AegisISRO v2 | Multi-Agent Disaster Intelligence & Rescue Dispatch',
+  title: 'AegisISRO | Simple Disaster Assessment & Rescue Plan',
   description:
-    'Multimodal 2D bounding-box video intelligence, live 5-agent NDJSON orchestration, geospatial hub routing, and ISRO DMSP satellite tasking.',
+    'Upload disaster photos or videos, inspect live maps and local weather, pick the right ISRO satellite, and generate a clear rescue plan.',
 };
 
 export default function RootLayout({

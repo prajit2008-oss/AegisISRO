@@ -29,7 +29,7 @@ const LeafletInnerMap = dynamic(() => import('@/components/LeafletInnerMap'), {
   ssr: false,
   loading: () => (
     <div className="flex h-[460px] items-center justify-center bg-slate-100 text-xs font-medium text-slate-500">
-      Initializing interactive Leaflet situation map...
+      Loading interactive map...
     </div>
   ),
 });
@@ -56,6 +56,25 @@ function HubIcon({ category }: { category: HubCategory }) {
   return <Home className="h-4 w-4 text-emerald-600" />;
 }
 
+function formatRiverStatus(band: TelemetryResponse['hydrology']['floodRiskBand']): {
+  label: string;
+  badgeClass: string;
+} {
+  if (band === 'Severe') {
+    return { label: 'High Flood Risk', badgeClass: 'bg-rose-100 text-rose-800' };
+  }
+  if (band === 'Alert') {
+    return { label: 'Rising Fast', badgeClass: 'bg-amber-100 text-amber-800' };
+  }
+  if (band === 'Watch') {
+    return { label: 'Slightly High', badgeClass: 'bg-sky-100 text-sky-800' };
+  }
+  if (band === 'Normal') {
+    return { label: 'Normal', badgeClass: 'bg-emerald-100 text-emerald-800' };
+  }
+  return { label: 'No River Nearby', badgeClass: 'bg-slate-100 text-slate-700' };
+}
+
 export function SituationMapPanel({
   center,
   hazard,
@@ -72,17 +91,12 @@ export function SituationMapPanel({
   const hubs = geospatial?.prioritizedHubs ?? telemetry.hubs;
   const routes = geospatial?.routes ?? telemetry.routes;
   const impactRadiusM = geospatial?.impactRadiusM ?? 850;
-  const hubsSource = geospatial?.hubsSource ?? telemetry.hubsSource;
   const routingSource = geospatial?.routingSource ?? telemetry.routingSource;
+  const roadLabel = routingSource.includes('OSRM')
+    ? 'Real Driving Roads'
+    : 'Estimated Road Paths';
 
-  const floodBadgeClass =
-    hydrology.floodRiskBand === 'Severe'
-      ? 'bg-rose-100 text-rose-800'
-      : hydrology.floodRiskBand === 'Alert'
-        ? 'bg-amber-100 text-amber-800'
-        : hydrology.floodRiskBand === 'Watch'
-          ? 'bg-sky-100 text-sky-800'
-          : 'bg-slate-100 text-slate-700';
+  const riverInfo = formatRiverStatus(hydrology.floodRiskBand);
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -96,18 +110,18 @@ export function SituationMapPanel({
             </span>
             <span className="inline-flex items-center gap-1 rounded bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
               <Route className="h-3 w-3" />
-              {routingSource}
+              {roadLabel}
             </span>
             {isLoadingTelemetry && (
               <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                Syncing live telemetry...
+                Updating map...
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
             <span className="hidden text-[11px] text-slate-500 sm:inline">
-              Click map to relocate pin
+              Click map to move pin
             </span>
             <div className="flex rounded-md border border-slate-200 bg-white p-0.5 text-[11px]">
               <button
@@ -119,7 +133,7 @@ export function SituationMapPanel({
                     : 'text-slate-600'
                 }`}
               >
-                Street
+                Map
               </button>
               <button
                 type="button"
@@ -148,119 +162,98 @@ export function SituationMapPanel({
 
         {geospatial?.geospatialSummary && (
           <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
-            <span className="font-semibold text-slate-800">Agent 2 Summary: </span>
             {geospatial.geospatialSummary}
           </div>
         )}
       </section>
 
-      {/* Right: Weather + Hydrology DEM + Prioritized Hubs */}
+      {/* Right: Simple Weather & Rescue Hubs */}
       <aside className="space-y-4 lg:col-span-4">
-        {/* Live Weather + 6h Trajectory */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700">
-                Atmosphere &amp; 6h Trajectory
-              </span>
-              <h2 className="text-sm font-bold text-slate-900">
-                {weather.condition}
-              </h2>
-            </div>
-            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-              {weather.source}
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700">
+              Local Weather &amp; Flood Check
             </span>
+            <h2 className="text-sm font-bold text-slate-900">
+              {weather.condition}
+            </h2>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2">
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
               <Thermometer className="h-4 w-4 text-amber-600" />
               <div>
-                <div className="text-[10px] text-slate-500">Temp / Rain Now</div>
+                <div className="text-[10px] text-slate-500">Temperature</div>
                 <div className="text-xs font-bold text-slate-900">
-                  {weather.temperatureC}°C · {weather.precipitationMm} mm
+                  {weather.temperatureC}°C
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
               <Droplets className="h-4 w-4 text-sky-600" />
               <div>
-                <div className="text-[10px] text-slate-500">Next 6h / 24h Rain</div>
+                <div className="text-[10px] text-slate-500">Rain (Next 6h)</div>
                 <div className="text-xs font-bold text-slate-900">
-                  +{weather.forecastRain6hMm} / {weather.precipitation24hMm} mm
+                  {weather.precipitationMm} mm (+{weather.forecastRain6hMm})
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
               <Wind className="h-4 w-4 text-slate-600" />
               <div>
-                <div className="text-[10px] text-slate-500">Wind (6h Peak)</div>
+                <div className="text-[10px] text-slate-500">Wind Speed</div>
                 <div className="text-xs font-bold text-slate-900">
-                  {weather.windSpeedKmh} ({weather.forecastMaxWind6hKmh}) km/h
+                  {weather.windSpeedKmh} km/h
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
               <Cloud className="h-4 w-4 text-indigo-600" />
               <div>
-                <div className="text-[10px] text-slate-500">ISRO Cloud Gate</div>
+                <div className="text-[10px] text-slate-500">Sky Clouds</div>
                 <div className="text-xs font-bold text-slate-900">
-                  {weather.cloudCoverPct}%
+                  {weather.cloudCoverPct}% cloudy
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* DEM Elevation & GloFAS Flood Discharge */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5">
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
               <Mountain className="h-4 w-4 text-emerald-700" />
               <div>
-                <div className="text-[10px] text-slate-500">Ground DEM</div>
+                <div className="text-[10px] text-slate-500">Ground Height</div>
                 <div className="text-xs font-bold text-slate-900">
-                  {hydrology.elevationM !== null ? `${hydrology.elevationM} m ASL` : 'N/A'}
+                  {hydrology.elevationM !== null ? `${hydrology.elevationM} m` : 'N/A'}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
               <Waves className="h-4 w-4 text-sky-700" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1 text-[10px] text-slate-500">
-                  <span>GloFAS</span>
-                  <span className={`rounded px-1 font-bold ${floodBadgeClass}`}>
-                    {hydrology.floodRiskBand}
-                  </span>
-                </div>
-                <div className="truncate text-xs font-bold text-slate-900">
-                  {hydrology.riverDischargeM3s !== null
-                    ? `${hydrology.riverDischargeM3s} m³/s (${hydrology.floodRatio ?? 1}x)`
-                    : 'No river gauge'}
-                </div>
+              <div>
+                <div className="text-[10px] text-slate-500">River Level</div>
+                <span
+                  className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${riverInfo.badgeClass}`}
+                >
+                  {riverInfo.label}
+                </span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Emergency Hubs */}
+        {/* Nearest Hubs */}
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700">
-                Hazard-Ranked Hubs ({hazard})
-              </span>
-              <h2 className="text-sm font-bold text-slate-900">
-                Verified Staging Facilities
-              </h2>
-            </div>
-            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-              {hubsSource}
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700">
+              Best Match for {hazard}
             </span>
+            <h2 className="text-sm font-bold text-slate-900">
+              Nearest Rescue Centers
+            </h2>
           </div>
 
-          <div className="mt-3 max-h-[245px] space-y-2 overflow-y-auto pr-1">
+          <div className="mt-3 max-h-[250px] space-y-2 overflow-y-auto pr-1">
             {hubs.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                No mapped emergency facilities returned within 8 km of this pin.
+                No mapped hospitals or stations found within 8 km of this pin.
               </p>
             ) : (
               hubs.map((hub) => {
@@ -288,18 +281,12 @@ export function SituationMapPanel({
                           <span className="capitalize">
                             {hub.category.replace('_', ' ')}
                           </span>
-                          {typeof hub.elevationDeltaM === 'number' && (
-                            <span
-                              className={`rounded px-1 text-[10px] font-medium ${
-                                hub.elevationDeltaM >= 0
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-amber-50 text-amber-800'
-                              }`}
-                            >
-                              {hub.elevationDeltaM >= 0 ? '+' : ''}
-                              {hub.elevationDeltaM}m DEM
-                            </span>
-                          )}
+                          {typeof hub.elevationDeltaM === 'number' &&
+                            hub.elevationDeltaM >= 2 && (
+                              <span className="rounded bg-emerald-50 px-1 text-[10px] font-medium text-emerald-700">
+                                Higher safe ground
+                              </span>
+                            )}
                           {hub.phone && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-600">
                               <Phone className="h-2.5 w-2.5" />

@@ -154,7 +154,7 @@ describe('AegisISRO DEOC Core Geospatial, Dispatch & Vision Math', () => {
     expect(unitKeys).toContain('waterTankers');
     expect(unitKeys).not.toContain('rescueBoats');
     expect(unitKeys).not.toContain('excavators');
-    expect(plan.riskFormulaBreakdown.length).toBeGreaterThanOrEqual(4);
+    expect(plan.riskFormulaBreakdown.length).toBeGreaterThanOrEqual(3);
   });
 
   it('escalates demand under severe GloFAS flood ratio and halts non-disaster uploads', () => {

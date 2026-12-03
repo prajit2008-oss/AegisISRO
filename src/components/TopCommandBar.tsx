@@ -20,7 +20,6 @@ import type {
 } from '@/lib/types';
 
 interface TopCommandBarProps {
-  incidentId: string;
   presets: ZonePreset[];
   selectedPresetId: ZonePresetId;
   center: Coordinates;
@@ -37,7 +36,6 @@ interface TopCommandBarProps {
 }
 
 export function TopCommandBar({
-  incidentId,
   presets,
   selectedPresetId,
   center,
@@ -56,23 +54,23 @@ export function TopCommandBar({
   const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
-  let statusText = 'Telemetry Live';
+  let statusText = 'Ready';
   let statusClass = 'border-slate-200 bg-slate-50 text-slate-700';
 
   if (isStreaming) {
-    statusText = 'Streaming 5-Agent Pipeline...';
+    statusText = 'Checking...';
     statusClass = 'border-sky-200 bg-sky-50 text-sky-700';
   } else if (audit?.auditorVerdict === 'VERIFIED') {
-    statusText = `Verified (${audit.groundedScorePct}% Grounded)`;
+    statusText = 'Plan Verified';
     statusClass = 'border-emerald-200 bg-emerald-50 text-emerald-700';
   } else if (audit?.auditorVerdict === 'NON_DISASTER_HALT') {
-    statusText = 'Non-Disaster Halted';
+    statusText = 'False Alarm Stopped';
     statusClass = 'border-rose-200 bg-rose-50 text-rose-700';
   } else if (audit?.auditorVerdict === 'WARNING') {
-    statusText = `Review (${audit.groundedScorePct}% Grounded)`;
+    statusText = 'Needs Review';
     statusClass = 'border-amber-200 bg-amber-50 text-amber-800';
   } else if (hasPipelineResult) {
-    statusText = 'Assessment Complete';
+    statusText = 'Ready to Dispatch';
     statusClass = 'border-emerald-200 bg-emerald-50 text-emerald-700';
   }
 
@@ -103,7 +101,7 @@ export function TopCommandBar({
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="mx-auto max-w-7xl space-y-2.5 px-4 py-3 sm:px-6">
-        {/* Top Row: Brand, Incident Tracking, Primary CTAs */}
+        {/* Top Row: Brand & Actions */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-sm">
@@ -112,11 +110,8 @@ export function TopCommandBar({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-                  AegisISRO <span className="text-sky-600">DEOC</span>
+                  AegisISRO
                 </h1>
-                <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
-                  {incidentId}
-                </span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusClass}`}
                 >
@@ -125,7 +120,7 @@ export function TopCommandBar({
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Real-Time OSRM Routing, GloFAS Hydrology, 2D Multimodal Vision &amp; ISRO Tasking
+                Simple Disaster Check, Live Map &amp; Rescue Plan
               </p>
             </div>
           </div>
@@ -134,7 +129,7 @@ export function TopCommandBar({
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono text-slate-700">
               <MapPin className="h-3.5 w-3.5 text-sky-600" />
               <span>
-                {center.lat.toFixed(4)}°N, {center.lon.toFixed(4)}°E
+                {center.lat.toFixed(3)}°N, {center.lon.toFixed(3)}°E
               </span>
             </div>
 
@@ -149,7 +144,7 @@ export function TopCommandBar({
               ) : (
                 <Play className="h-3.5 w-3.5" />
               )}
-              <span>{isStreaming ? 'Running...' : 'Run 5-Agent Pipeline'}</span>
+              <span>{isStreaming ? 'Checking...' : 'Analyze & Plan Rescue'}</span>
             </button>
 
             <button
@@ -163,12 +158,12 @@ export function TopCommandBar({
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
-              <span>Export PDF</span>
+              <span>Download PDF</span>
             </button>
           </div>
         </div>
 
-        {/* Bottom Row: Any-District Search, NASA EONET Live Disasters & Quick Presets */}
+        {/* Bottom Row: Search, Live Events & Sample Zones */}
         <div className="flex flex-col gap-2 border-t border-slate-100 pt-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1 lg:max-w-md">
             <form onSubmit={handleSearchSubmit} className="flex gap-1.5">
@@ -178,17 +173,17 @@ export function TopCommandBar({
                   type="text"
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Locate any district, city, or lat, lon (e.g. Vijayawada)..."
-                  aria-label="Search any district or coordinates"
+                  placeholder="Search any city, town, or area..."
+                  aria-label="Search any city, town, or area"
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSearching || searchText.trim().length < 2}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
-                {isSearching ? '...' : 'Locate'}
+                {isSearching ? '...' : 'Find'}
               </button>
             </form>
 
@@ -222,7 +217,7 @@ export function TopCommandBar({
               <div className="flex items-center gap-1.5">
                 <Globe2 className="h-3.5 w-3.5 text-rose-600" />
                 <select
-                  aria-label="Jump to live NASA EONET disaster"
+                  aria-label="Jump to an active disaster event"
                   defaultValue=""
                   onChange={(e) => {
                     const picked = liveEvents.find(
@@ -233,10 +228,10 @@ export function TopCommandBar({
                     }
                     e.target.value = '';
                   }}
-                  className="max-w-[230px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700"
+                  className="max-w-[220px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700"
                 >
                   <option value="" disabled>
-                    NASA EONET Live ({liveEvents.length} active)...
+                    Live Disasters ({liveEvents.length} active)...
                   </option>
                   {liveEvents.map((ev) => (
                     <option key={ev.id} value={ev.id}>
@@ -250,7 +245,7 @@ export function TopCommandBar({
             <div
               className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1"
               role="group"
-              aria-label="Regional sector presets"
+              aria-label="Quick zone buttons"
             >
               {presets.map((preset) => {
                 const active = preset.id === selectedPresetId;

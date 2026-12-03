@@ -116,7 +116,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   let y = 31;
   y = drawSectionHeading(
     doc,
-    '1. Live Weather, 6h Rain Trajectory, DEM Elevation & GloFAS River Status',
+    '1. Local Weather, Upcoming Rain & Flood Status',
     y
   );
   doc.setFont('helvetica', 'normal');
@@ -124,7 +124,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   doc.setTextColor(30, 41, 59);
   y = writeWrapped(
     doc,
-    `Weather (${weather.source}): ${weather.condition} | Temp ${weather.temperatureC} C | Rain Now ${weather.precipitationMm} mm | Next 6h +${weather.forecastRain6hMm} mm (24h: ${weather.precipitation24hMm} mm) | Wind ${weather.windSpeedKmh} km/h (6h peak ${weather.forecastMaxWind6hKmh} km/h) | Cloud Cover ${weather.cloudCoverPct}%`,
+    `Weather: ${weather.condition} | Temp ${weather.temperatureC} C | Rain Now ${weather.precipitationMm} mm | Expected Next 6h +${weather.forecastRain6hMm} mm | Wind ${weather.windSpeedKmh} km/h | Clouds ${weather.cloudCoverPct}%`,
     MARGIN,
     y,
     CONTENT_W
@@ -132,11 +132,11 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   y += 1.5;
   const riverStr =
     hydrology.riverDischargeM3s !== null
-      ? `${hydrology.riverDischargeM3s} m3/s vs 30d median ${hydrology.riverMedianM3s} m3/s (Ratio ${hydrology.floodRatio}x, Band: ${hydrology.floodRiskBand})`
-      : `${hydrology.floodRiskBand} (${hydrology.source})`;
+      ? `River Status: ${hydrology.floodRiskBand} (${hydrology.riverDischargeM3s} m3/s)`
+      : `River Status: ${hydrology.floodRiskBand}`;
   y = writeWrapped(
     doc,
-    `Terrain & Hydrology: DEM Elevation ${hydrology.elevationM !== null ? `${hydrology.elevationM} m ASL` : 'N/A'} | River Discharge: ${riverStr} | Routing: ${geo?.routingSource ?? telemetry.routingSource}`,
+    `Ground Height: ${hydrology.elevationM !== null ? `${hydrology.elevationM} m above sea level` : 'N/A'} | ${riverStr}`,
     MARGIN,
     y,
     CONTENT_W
@@ -145,7 +145,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
     y += 1.5;
     y = writeWrapped(
       doc,
-      `Officer Field Notes: ${incidentMeta.fieldNotes}`,
+      `Officer Notes: ${incidentMeta.fieldNotes}`,
       MARGIN,
       y,
       CONTENT_W
@@ -153,7 +153,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   }
   y += 4;
 
-  y = drawSectionHeading(doc, '2. Agent 1 — Multimodal Visual Intelligence', y);
+  y = drawSectionHeading(doc, '2. What Was Found in Photo or Video', y);
   if (!vision) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9);
@@ -290,7 +290,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   let y2 = 27;
   y2 = drawSectionHeading(
     doc,
-    '4. Prioritized Emergency Hubs (OSRM Driving Distance, DEM & Contact)',
+    '4. Nearest Hospitals, Fire Stations & Shelters',
     y2
   );
   doc.setFont('helvetica', 'normal');
@@ -299,12 +299,14 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
   for (const hub of hubs.slice(0, 5)) {
     const elevStr =
       typeof hub.elevationDeltaM === 'number'
-        ? ` | DEM ${hub.elevationM}m (${hub.elevationDeltaM >= 0 ? '+' : ''}${hub.elevationDeltaM}m)`
+        ? hub.elevationDeltaM >= 0
+          ? ` (${hub.elevationDeltaM}m higher ground)`
+          : ` (${Math.abs(hub.elevationDeltaM)}m lower ground)`
         : '';
     const phoneStr = hub.phone ? ` | Tel ${hub.phone}` : '';
     y2 = writeWrapped(
       doc,
-      `- ${hub.name} [${hub.category.replace('_', ' ')}] — ${hub.distanceKm.toFixed(1)} km | ETA ~${hub.etaMin}m (${hub.routingSource ?? 'Corridor'})${elevStr}${phoneStr}`,
+      `- ${hub.name} [${hub.category.replace('_', ' ')}] — ${hub.distanceKm.toFixed(1)} km | Arrives ~${hub.etaMin} min${elevStr}${phoneStr}`,
       MARGIN,
       y2,
       CONTENT_W,
@@ -315,7 +317,7 @@ export async function buildAegisPdfDoc(input: PdfExportInput): Promise<jsPDF> {
 
   y2 = drawSectionHeading(
     doc,
-    '5. Agent 3 — Hazard-Coupled Rescue Dispatch Orders & Formula Audit',
+    '5. Rescue Teams & Equipment Plan',
     y2
   );
   if (!dispatch) {
